@@ -1,12 +1,7 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { MicrophoneWaveform } from '@/components/MicrophoneWaveform';
 import type { useDictation } from './use-dictation';
 import styles from './DictationBar.module.scss';
 
@@ -43,50 +38,6 @@ export function DictateButton({
         aria-hidden
       />
     </button>
-  );
-}
-
-function InputWaveform({ levels }: { levels: RefObject<number[]> }) {
-  const path = useRef<SVGPathElement>(null);
-  useEffect(() => {
-    const motion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-    let frame = 0;
-    const draw = () => {
-      const samples = levels.current ?? [];
-      const bars = Array.from({ length: 64 }, (_, i) => {
-        const height = motion?.matches
-          ? 2
-          : 1 + (samples[samples.length - 64 + i] ?? 0) * 13;
-        return `M${2 + i * 4} ${16 - height}v${height * 2}`;
-      });
-      path.current?.setAttribute('d', bars.join(' '));
-      if (!motion?.matches) frame = requestAnimationFrame(draw);
-    };
-    const sync = () => {
-      cancelAnimationFrame(frame);
-      draw();
-    };
-    sync();
-    motion?.addEventListener('change', sync);
-    return () => {
-      cancelAnimationFrame(frame);
-      motion?.removeEventListener('change', sync);
-    };
-  }, [levels]);
-  return (
-    <svg
-      className={styles.wave}
-      aria-hidden
-      viewBox='0 0 256 32'
-      preserveAspectRatio='none'
-    >
-      <path
-        ref={path}
-        stroke='currentColor'
-        strokeWidth={2}
-        strokeLinecap='round'
-      />
-    </svg>
   );
 }
 
@@ -196,7 +147,10 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
         />
       </button>
       {recording ? (
-        <InputWaveform levels={levels} />
+        <MicrophoneWaveform
+          levels={levels}
+          className={styles.wave}
+        />
       ) : (
         <Loader2
           className='motion-safe:animate-spin mx-auto'
