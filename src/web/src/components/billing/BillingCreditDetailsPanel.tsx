@@ -339,7 +339,7 @@ export function BillingCreditDetailsPanel({
       await refreshOverview?.(
         current =>
           current ? { ...current, subscription: nextSubscription } : current,
-        false,
+        true,
       );
       reportBillingEvent(SUBSCRIPTION_RENEWAL_EVENTS.result, {
         ...analyticsPayload,

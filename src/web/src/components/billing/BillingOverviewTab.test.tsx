@@ -2059,7 +2059,7 @@ describe('BillingOverviewTab', () => {
       });
     });
 
-    expect(mockMutateOverview).toHaveBeenCalled();
+    expect(mockMutateOverview).toHaveBeenCalledWith(expect.any(Function), true);
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
         title: 'module.billing.overview.feedback.resumeSuccess',

@@ -319,7 +319,7 @@ describe('BillingCreditDetailsPanel', () => {
     });
     expect(mockRefreshOverview).toHaveBeenCalledWith(
       expect.any(Function),
-      false,
+      true,
     );
     expect(mockTrackEvent).toHaveBeenNthCalledWith(
       1,
@@ -345,6 +345,14 @@ describe('BillingCreditDetailsPanel', () => {
       ...currentOverview,
       data: {
         ...currentOverview.data,
+        credit_balances: [
+          {
+            category: 'topup',
+            amount: 1110.7,
+            effective_to: null,
+            status: 'available',
+          },
+        ],
         subscription: {
           ...currentOverview.data.subscription,
           status: 'cancel_scheduled',
@@ -375,8 +383,12 @@ describe('BillingCreditDetailsPanel', () => {
         subscription_bid: 'sub-1',
       });
     });
+    expect(mockRefreshOverview).toHaveBeenCalledWith(
+      expect.any(Function),
+      true,
+    );
     expect(mockTrackEvent).toHaveBeenNthCalledWith(
-      2,
+      3,
       'creator_subscription_renewal_result',
       expect.objectContaining({ action: 'resume', outcome: 'success' }),
     );
