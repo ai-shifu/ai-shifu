@@ -10,8 +10,6 @@ from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.util.datetime import NAIVE_DATETIME_MIN, now_utc, to_utc_iso
 
 from .consts import (
-    BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY,
-    BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY,
     BILLING_ORDER_STATUS_CANCELED,
     BILLING_ORDER_STATUS_FAILED,
     BILLING_ORDER_STATUS_INIT,
@@ -46,19 +44,17 @@ from .credit_notifications import (
 from .credit_notifications import (
     stage_credit_granted_notification_for_order as _stage_credit_granted_notification_for_order,
 )
-from .cycles import (
-    calculate_self_managed_billing_cycle_end_after_boundary as _calculate_self_managed_billing_cycle_end_after_boundary,
-)
 from .models import BillingOrder, BillingRenewalEvent, BillingSubscription
 from .order_sync import sync_billing_order
 from .payment_policy import is_manual_payment_provider
+from .plan_queue import rechain_queued_plan_orders
+from .preorders import PREORDER_STATE_ABSORBED_BY_UPGRADE
 from .preorders import (
     is_preorder_order as _is_preorder_order,
 )
-from .preorders import (
-    load_active_preorder_order as _load_active_preorder_order,
-)
+from .preorders import preorder_state as _preorder_state
 from .primitives import normalize_bid as _normalize_bid
+from .primitives import normalize_mysql_datetime as _normalize_mysql_datetime
 from .queries import (
     extract_resolved_order_cycle_start_at as _extract_resolved_order_cycle_start_at,
 )
@@ -66,9 +62,6 @@ from .queries import (
     load_billing_order_by_bid,
     load_latest_subscription_renewal_order,
     load_subscription_by_bid,
-)
-from .queries import (
-    load_billing_product_by_bid as _load_billing_product_by_bid,
 )
 from .renewal_event_transitions import (
     RenewalEventClaimLostError,
@@ -93,6 +86,7 @@ from .subscription_activation import activate_subscription_for_paid_order
 from .subscriptions import (
     ensure_subscription_renewal_order,
     is_paid_referral_invitation_renewal,
+    is_self_managed_billing_provider,
     sync_subscription_lifecycle_events,
 )
 from .wallets import _expire_credit_wallet_buckets_in_session
@@ -485,6 +479,19 @@ def _execute_cancel_effective(
                 ),
             )
 
+        if _boundary_has_moved(subscription, event.scheduled_at):
+            # The period this event was to end still runs. The cancellation
+            # scheduled for its new end is the one that applies.
+            _complete_renewal_event(event, now=now)
+            return _result_from_event(
+                "already_applied",
+                event,
+                subscription_status=BILLING_SUBSCRIPTION_STATUS_LABELS.get(
+                    int(subscription.status or 0),
+                    "active",
+                ),
+            )
+
         subscription.cancel_at_period_end = 1
         subscription.status = BILLING_SUBSCRIPTION_STATUS_CANCELED
         subscription.updated_at = now
@@ -492,6 +499,91 @@ def _execute_cancel_effective(
         sync_subscription_lifecycle_events(app, subscription)
         _complete_renewal_event(event, now=now)
         return _result_from_event("applied", event, subscription_status="canceled")
+
+
+def _boundary_has_moved(
+    subscription: BillingSubscription,
+    boundary_at: datetime | None,
+) -> bool:
+    """Tell whether the running period now ends after the boundary of an event.
+
+    A plan that starts now can extend the period after the event of the old
+    period end was claimed. That event is stale: the period it was to end is
+    still running, and the plans behind it wait for the new end. Only a
+    self-managed period moves this way; a provider-managed one follows its
+    provider and its events run as they always did.
+    """
+    period_end_at = subscription.current_period_end_at
+    return (
+        is_self_managed_billing_provider(subscription.billing_provider)
+        and boundary_at is not None
+        and period_end_at is not None
+        # Event times are stored to the second, so both sides are compared
+        # at that precision.
+        and _normalize_mysql_datetime(period_end_at)
+        > _normalize_mysql_datetime(boundary_at)
+    )
+
+
+def _start_next_paid_plan(
+    app: Flask,
+    event: BillingRenewalEvent,
+    subscription: BillingSubscription,
+    *,
+    boundary_at: datetime | None,
+    now: datetime,
+    report_product: bool,
+) -> RenewalEventResult | None:
+    """Start the paid plan that takes over at this boundary, when there is one.
+
+    One boundary can carry an expire event and a downgrade event. Both ask
+    here, so the plan starts the same way whichever of them runs first.
+    Returns None when no paid plan waits.
+    """
+    paid_renewal_order = _load_paid_renewal_order_for_cycle(
+        app,
+        subscription=subscription,
+        boundary_at=boundary_at,
+    )
+    if paid_renewal_order is None:
+        return None
+    try:
+        activated = activate_subscription_for_paid_order(
+            app,
+            paid_renewal_order,
+            subscription=subscription,
+            force=True,
+        )
+    except IncompleteReservedGrantActivationError:
+        activated = False
+    if not activated:
+        return _fail_paid_renewal_activation_event(
+            event,
+            now=now,
+            bill_order_bid=paid_renewal_order.bill_order_bid,
+        )
+    notification_bids = _stage_preorder_credit_release_notification(
+        app,
+        paid_renewal_order,
+    )
+    # External dispatch fires only after the staged notification row and the
+    # event transition are durable; dropped on rollback.
+    uow.on_commit(
+        lambda: [
+            _enqueue_credit_release_notification(app, bid) for bid in notification_bids
+        ]
+    )
+    _complete_renewal_event(event, now=now)
+    return _result_from_event(
+        "applied",
+        event,
+        bill_order_bid=paid_renewal_order.bill_order_bid,
+        product_bid=subscription.product_bid if report_product else None,
+        subscription_status=BILLING_SUBSCRIPTION_STATUS_LABELS.get(
+            int(subscription.status or 0),
+            "active",
+        ),
+    )
 
 
 def _execute_expire_subscription(
@@ -530,56 +622,27 @@ def _execute_expire_subscription(
                 ),
             )
 
-        paid_renewal_order = _load_paid_renewal_order_for_cycle(
-            subscription_bid=subscription.subscription_bid,
-            boundary_at=boundary_at,
-        )
-        if paid_renewal_order is not None:
-            _align_preorder_cycle_to_boundary(
-                paid_renewal_order,
-                boundary_at=boundary_at,
-            )
-            try:
-                activated = activate_subscription_for_paid_order(
-                    app,
-                    paid_renewal_order,
-                    subscription=subscription,
-                    force=True,
-                )
-            except IncompleteReservedGrantActivationError:
-                return _fail_paid_renewal_activation_event(
-                    event,
-                    now=now,
-                    bill_order_bid=paid_renewal_order.bill_order_bid,
-                )
-            if not activated:
-                return _fail_paid_renewal_activation_event(
-                    event,
-                    now=now,
-                    bill_order_bid=paid_renewal_order.bill_order_bid,
-                )
-            notification_bids = _stage_preorder_credit_release_notification(
-                app,
-                paid_renewal_order,
-            )
-            # External dispatch fires only after the staged notification row
-            # and the event transition are durable; dropped on rollback.
-            uow.on_commit(
-                lambda: [
-                    _enqueue_credit_release_notification(app, bid)
-                    for bid in notification_bids
-                ]
-            )
+        if _boundary_has_moved(subscription, boundary_at):
             _complete_renewal_event(event, now=now)
             return _result_from_event(
-                "applied",
+                "already_applied",
                 event,
-                bill_order_bid=paid_renewal_order.bill_order_bid,
                 subscription_status=BILLING_SUBSCRIPTION_STATUS_LABELS.get(
                     int(subscription.status or 0),
                     "active",
                 ),
             )
+
+        started = _start_next_paid_plan(
+            app,
+            event,
+            subscription,
+            boundary_at=boundary_at,
+            now=now,
+            report_product=False,
+        )
+        if started is not None:
+            return started
 
         _expire_credit_wallet_buckets_in_session(
             app,
@@ -606,8 +669,29 @@ def _execute_downgrade_effective(
             _fail_renewal_event(event, now=now, error="subscription_not_found")
             return _result_from_event("failed", event)
 
+        boundary_at = event.scheduled_at or subscription.current_period_end_at
+        queue_owns_next_plan = is_self_managed_billing_provider(
+            subscription.billing_provider
+        )
+        # An event that is no longer due leaves the queue as it is: these
+        # checks come before the queue is placed again.
+        is_stale = queue_owns_next_plan and (
+            # The expire event of the same boundary already moved the
+            # subscription to its next plan; what is named now waits for the
+            # following boundary.
+            (
+                boundary_at is not None
+                and subscription.current_period_start_at is not None
+                and subscription.current_period_start_at >= boundary_at
+            )
+            # Or the period was extended, and the next plan waits for its
+            # new end.
+            or _boundary_has_moved(subscription, boundary_at)
+        )
+        if queue_owns_next_plan and not is_stale:
+            rechain_queued_plan_orders(app, subscription)
         next_product_bid = _normalize_bid(subscription.next_product_bid)
-        if not next_product_bid:
+        if is_stale or not next_product_bid:
             _complete_renewal_event(event, now=now)
             return _result_from_event(
                 "already_applied",
@@ -615,58 +699,16 @@ def _execute_downgrade_effective(
                 product_bid=subscription.product_bid,
             )
 
-        boundary_at = event.scheduled_at or subscription.current_period_end_at
-        paid_renewal_order = _load_paid_renewal_order_for_cycle(
-            subscription_bid=subscription.subscription_bid,
+        started = _start_next_paid_plan(
+            app,
+            event,
+            subscription,
             boundary_at=boundary_at,
+            now=now,
+            report_product=True,
         )
-        if paid_renewal_order is not None:
-            _align_preorder_cycle_to_boundary(
-                paid_renewal_order,
-                boundary_at=boundary_at,
-            )
-            try:
-                activated = activate_subscription_for_paid_order(
-                    app,
-                    paid_renewal_order,
-                    subscription=subscription,
-                    force=True,
-                )
-            except IncompleteReservedGrantActivationError:
-                return _fail_paid_renewal_activation_event(
-                    event,
-                    now=now,
-                    bill_order_bid=paid_renewal_order.bill_order_bid,
-                )
-            if not activated:
-                return _fail_paid_renewal_activation_event(
-                    event,
-                    now=now,
-                    bill_order_bid=paid_renewal_order.bill_order_bid,
-                )
-            notification_bids = _stage_preorder_credit_release_notification(
-                app,
-                paid_renewal_order,
-            )
-            # External dispatch fires only after the staged notification row
-            # and the event transition are durable; dropped on rollback.
-            uow.on_commit(
-                lambda: [
-                    _enqueue_credit_release_notification(app, bid)
-                    for bid in notification_bids
-                ]
-            )
-            _complete_renewal_event(event, now=now)
-            return _result_from_event(
-                "applied",
-                event,
-                bill_order_bid=paid_renewal_order.bill_order_bid,
-                product_bid=subscription.product_bid,
-                subscription_status=BILLING_SUBSCRIPTION_STATUS_LABELS.get(
-                    int(subscription.status or 0),
-                    "active",
-                ),
-            )
+        if started is not None:
+            return started
 
         subscription.product_bid = next_product_bid
         subscription.next_product_bid = ""
@@ -707,33 +749,24 @@ def _enqueue_credit_release_notification(app: Flask, notification_bid: str) -> N
 
 
 def _load_paid_renewal_order_for_cycle(
+    app: Flask,
     *,
-    subscription_bid: str,
+    subscription: BillingSubscription,
     boundary_at: datetime | None,
 ) -> BillingOrder | None:
-    preorder_order = _load_active_preorder_order(subscription_bid)
-    if boundary_at is not None:
-        exact_order = load_primary_paid_renewal_order_for_cycle(
-            subscription_bid=subscription_bid,
-            boundary_at=boundary_at,
-        )
-        if (
-            preorder_order is not None
-            and int(preorder_order.status or 0) == BILLING_ORDER_STATUS_PAID
-            and (
-                exact_order is None or is_paid_referral_invitation_renewal(exact_order)
-            )
-        ):
-            return preorder_order
-        if exact_order is not None:
-            return exact_order
-
-    if (
-        preorder_order is not None
-        and int(preorder_order.status or 0) == BILLING_ORDER_STATUS_PAID
-    ):
-        return preorder_order
-    return None
+    """Pick the paid order that takes over when the running period ends."""
+    if is_self_managed_billing_provider(subscription.billing_provider):
+        # The plan queue starts where the running period ends, so its head is
+        # the plan this boundary activates.
+        queued_orders = rechain_queued_plan_orders(app, subscription)
+        if queued_orders:
+            return queued_orders[0]
+    if boundary_at is None:
+        return None
+    return load_primary_paid_renewal_order_for_cycle(
+        subscription_bid=subscription.subscription_bid,
+        boundary_at=boundary_at,
+    )
 
 
 def load_primary_paid_renewal_order_for_cycle(
@@ -754,6 +787,9 @@ def load_primary_paid_renewal_order_for_cycle(
     )
     cycle_orders: list[BillingOrder] = []
     for row in rows:
+        # An absorbed preorder gave its cycle up and can no longer take over.
+        if _preorder_state(row) == PREORDER_STATE_ABSORBED_BY_UPGRADE:
+            continue
         metadata = row.metadata_json if isinstance(row.metadata_json, dict) else {}
         if _extract_resolved_order_cycle_start_at(metadata) == boundary_at:
             cycle_orders.append(row)
@@ -773,40 +809,6 @@ def load_primary_paid_renewal_order_for_cycle(
         )
     )
     return cycle_orders[0]
-
-
-def _align_preorder_cycle_to_boundary(
-    order: BillingOrder,
-    *,
-    boundary_at: datetime | None,
-) -> None:
-    if boundary_at is None or not _is_preorder_order(order):
-        return
-
-    product = _load_billing_product_by_bid(order.product_bid)
-    if product is None:
-        return
-    cycle_end_at = _calculate_self_managed_billing_cycle_end_after_boundary(
-        product,
-        cycle_boundary_at=boundary_at,
-    )
-    if cycle_end_at is None:
-        return
-
-    metadata = (
-        dict(order.metadata_json) if isinstance(order.metadata_json, dict) else {}
-    )
-    metadata.update(
-        {
-            BILLING_METADATA_RENEWAL_CYCLE_START_AT_KEY: boundary_at.isoformat(),
-            BILLING_METADATA_RENEWAL_CYCLE_END_AT_KEY: cycle_end_at.isoformat(),
-            "preorder_effective_at": boundary_at.isoformat(),
-            "preorder_effective_at_source": "cycle_boundary",
-        }
-    )
-    order.metadata_json = metadata
-    order.updated_at = now_utc()
-    db.session.add(order)
 
 
 def _execute_subscription_renewal(

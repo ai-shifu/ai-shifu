@@ -48,6 +48,10 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from .plan_queue import (
+    place_newly_paid_plan_at_queue_tail,
+    rechain_queued_plan_orders,
+)
 from .preorders import (
     PREORDER_STATE_ABSORBED_BY_UPGRADE,
     PREORDER_STATE_PENDING_EFFECTIVE,
@@ -632,8 +636,9 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
     product = _load_billing_product_by_bid(order.product_bid)
     if product is None:
         return False
-    ensure_manual_renewal_applied_cycle(order, product)
 
+    # An order that cannot create a grant must not rewrite its quoted
+    # cycle as though it had joined the queue.
     amount = _quantize_credit_amount(product.credit_amount)
     if amount <= 0:
         return False
@@ -650,6 +655,14 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
             .with_for_update()
             .first()
         )
+    if subscription is not None:
+        # A payment can arrive after the cycle it was quoted has gone to
+        # another plan. It then waits behind what the creator holds now.
+        place_newly_paid_plan_at_queue_tail(subscription, order, product)
+    # Only an order that found nothing to wait behind starts when it is paid,
+    # so a quoted cycle that is over is settled after the placement above.
+    ensure_manual_renewal_applied_cycle(order, product)
+
     if subscription is not None and subscription.current_period_start_at is not None:
         effective_from = resolve_credit_bucket_effective_from(
             order=order,
@@ -713,6 +726,8 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
             effective_from=effective_from,
             effective_to=effective_to,
         )
+        if subscription is not None:
+            rechain_queued_plan_orders(app, subscription)
         return False
 
     wallet = load_or_create_credit_wallet(app, order.creator_bid)
@@ -796,6 +811,11 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
         effective_from=effective_from,
         effective_to=effective_to,
     )
+    if subscription is not None:
+        # A plan whose credits were just reserved joined the plan queue: give
+        # it its place behind the plans already waiting.
+        db.session.flush()
+        rechain_queued_plan_orders(app, subscription)
 
     return True
 

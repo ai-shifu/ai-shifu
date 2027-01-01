@@ -560,7 +560,7 @@
     "expiresInLabel": "Time remaining",
     "expiresInValue": "Expires in {countdown}",
     "planDescription": "Here are the payment details for your credit subscription plan.",
-    "preorderDescription": "This package will be prepaid now and take effect when the current cycle ends.",
+    "preorderDescription": "This package will be prepaid now and take effect when the plans you already hold end.",
     "prepaidOffsetLabel": "Prepaid offset",
     "priceLabel": "Price",
     "processing": "Processing...",
@@ -583,7 +583,7 @@
     "topupDescription": "You are about to open a one-time credit pack purchase checkout.",
     "unsupported": "This payment method is not available right now.",
     "upgradeDescription": "This upgrade takes effect immediately.",
-    "upgradeWithPreorderDescription": "This upgrade takes effect immediately. Any active preorder payment is applied as an offset."
+    "upgradeWithPreorderDescription": "This upgrade takes effect immediately. Plans that are waiting will start after the new plan ends."
   },
   "common": {
     "empty": "Not available"
@@ -739,7 +739,8 @@
       "checkoutLoading": "Opening checkout...",
       "choosePlan": "Choose plan",
       "cycleSwitchDisabled": "Billing cycle change unavailable",
-      "viewMonthly": "View monthly plan"
+      "viewMonthly": "View monthly plan",
+      "waitingPlanUpgradeDisabled": "Upgrade unavailable while a plan is waiting"
     },
     "annualSavings": "Save {amount} per year compared with monthly billing",
     "monthlyOnly": "Monthly only",
@@ -861,11 +862,10 @@
       "monthlySwitchDisabled": "Monthly billing unavailable",
       "nonMemberTooltip": "You are currently on the non-member plan. No action is needed.",
       "preorderDowngrade": "Preorder downgrade",
-      "preorderLocked": "Preorder locked",
-      "preorderLockedTooltip": "A package preorder is already pending. Only immediate upgrades are available.",
       "preorderProviderUnsupportedTooltip": "Package preorder is available only for the current self-managed payment channel.",
       "preorderRenewal": "Prepay renewal",
-      "preorderScheduled": "Preorder scheduled",
+      "preorderUnavailableTooltip": "A plan cannot be preordered while this subscription is set to end or is not active.",
+      "preorderUpgrade": "Preorder upgrade",
       "subscribeNow": "Subscribe now",
       "upgradeNow": "Upgrade now"
     },

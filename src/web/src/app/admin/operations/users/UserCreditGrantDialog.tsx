@@ -225,6 +225,7 @@ const resolveEstimatedPlanExpiry = (
   product: BillingPlan | null,
   startsAt: Date | null,
   timing: PackageGrantTiming,
+  runningPeriodEndAt: Date | null,
 ): string => {
   if (!product || !startsAt) {
     return '';
@@ -243,6 +244,15 @@ const resolveEstimatedPlanExpiry = (
     end.setUTCDate(end.getUTCDate() + days - (timing === 'immediate' ? 1 : 0));
   }
   end.setUTCHours(23 - offsetHours, 59, 59, 0);
+  // A plan that starts now never shortens the running period: it ends on
+  // the later of the two dates.
+  if (
+    timing === 'immediate' &&
+    runningPeriodEndAt &&
+    runningPeriodEndAt.getTime() > end.getTime()
+  ) {
+    return runningPeriodEndAt.toISOString();
+  }
   return end.toISOString();
 };
 
@@ -554,17 +564,11 @@ export default function UserCreditGrantDialog({
   );
   const restriction = bootstrapPayload?.package_grant_restriction;
   const blockedReasonKey =
-    restriction && restriction !== 'immediate_only'
-      ? (
-          {
-            provider_managed:
-              'server.billing.adminPlanGrantProviderManagedConflict',
-            preorder_pending:
-              'server.billing.subscriptionPreorderAlreadyExists',
-            renewal_pending: 'server.billing.manualPlanGrantRenewalConflict',
-          } as const
-        )[restriction]
-      : null;
+    restriction === 'provider_managed'
+      ? 'server.billing.adminPlanGrantProviderManagedConflict'
+      : restriction === 'renewal_pending'
+        ? 'server.billing.manualPlanGrantRenewalConflict'
+        : null;
   // An older server can ignore an unrecognized timing choice and apply it now.
   const timingUnavailable = Boolean(
     staleTimingMessage ||
@@ -582,6 +586,7 @@ export default function UserCreditGrantDialog({
       selectedPlan,
       packageTiming === 'after_current' ? deferredStart : grantedAt,
       packageTiming,
+      parseOperatorUtcDateTime(bootstrapPayload?.package_running_period_end_at),
     ),
   );
   const packageName = selectedPlan
@@ -800,6 +805,13 @@ export default function UserCreditGrantDialog({
           // Explicit null asserts that no plan existed at preview time.
           expected_deferred_start_at:
             bootstrapPayload?.package_deferred_start_at ?? null,
+          ...(packageTiming === 'immediate' &&
+          bootstrapPayload?.package_running_period_end_at !== undefined
+            ? {
+                expected_running_period_end_at:
+                  bootstrapPayload.package_running_period_end_at,
+              }
+            : {}),
           ...(deferredStart ? { effective_mode: packageTiming } : {}),
           note: packageFormState.note.trim(),
         };

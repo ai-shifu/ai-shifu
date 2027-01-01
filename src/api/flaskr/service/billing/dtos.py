@@ -159,6 +159,11 @@ class BillingSubscriptionDTO(BillingBaseDTO):
     grace_period_end_at: datetime | None = None
     cancel_at_period_end: bool
     next_product_bid: str | None = None
+    has_waiting_plan: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Whether a plan is queued on this self-managed subscription (creator overview only)",
+    )
     last_renewed_at: datetime | None = None
     last_failed_at: datetime | None = None
 

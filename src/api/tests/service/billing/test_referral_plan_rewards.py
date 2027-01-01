@@ -521,6 +521,49 @@ def test_referral_plan_reward_extends_same_manual_plan_subscription(
         )
 
 
+def test_referral_plan_reward_starts_now_when_the_subscription_ended_long_ago(
+    referral_billing_app: Flask,
+) -> None:
+    first = grant_referral_plan_reward(
+        referral_billing_app,
+        request=_request("ref-reward-billing-ended-1"),
+    )
+    with referral_billing_app.app_context():
+        # The plan ran out more than a year ago and nothing renewed it.
+        ended = BillingSubscription.query.filter_by(
+            subscription_bid=first.subscription_bid
+        ).one()
+        ended.current_period_start_at = now_utc() - timedelta(days=450)
+        ended.current_period_end_at = now_utc() - timedelta(days=420)
+        dao.db.session.commit()
+
+    granted_from = now_utc() - timedelta(seconds=1)
+    second = grant_referral_plan_reward(
+        referral_billing_app,
+        request=_request("ref-reward-billing-ended-2"),
+    )
+    granted_until = now_utc() + timedelta(seconds=1)
+
+    with referral_billing_app.app_context():
+        order = BillingOrder.query.filter_by(bill_order_bid=second.bill_order_bid).one()
+        subscription = BillingSubscription.query.filter_by(
+            subscription_bid=second.subscription_bid
+        ).one()
+        grant = CreditLedgerEntry.query.filter_by(
+            source_bid=order.bill_order_bid,
+            entry_type=CREDIT_LEDGER_ENTRY_TYPE_GRANT,
+        ).one()
+        # The reward does not wait behind a period that is over: it starts
+        # when it is earned, and its credits can be used for a whole cycle.
+        assert order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_START
+        assert second.subscription_bid != first.subscription_bid
+        assert granted_from <= subscription.current_period_start_at <= granted_until
+        assert subscription.current_period_end_at > now_utc() + timedelta(days=27)
+        assert grant.amount == Decimal("1000.0000000000")
+        assert (grant.metadata_json or {}).get("bucket_credit_state") != "reserved"
+        assert grant.expires_at == subscription.current_period_end_at
+
+
 def test_referral_plan_reward_reserves_future_manual_renewal_credits(
     referral_billing_app: Flask,
 ) -> None:
@@ -732,7 +775,7 @@ def test_referral_plan_reward_releases_reserved_manual_renewal_at_boundary(
         assert ledger.metadata_json["bucket_credit_state"] == "available"
 
 
-def test_referral_plan_reward_boundary_releases_all_due_reserved_cycle_grants(
+def test_referral_plan_reward_boundary_releases_one_queued_plan_at_a_time(
     referral_billing_app: Flask,
 ) -> None:
     boundary_at = now_utc() - timedelta(minutes=1)
@@ -890,11 +933,14 @@ def test_referral_plan_reward_boundary_releases_all_due_reserved_cycle_grants(
                 primary_order,
                 reward_order,
                 bucket,
-                primary_ledger,
-                reward_ledger,
                 event,
             ]
         )
+        # Credits are reserved when an order is paid, so the reward's entry
+        # is the older one. The queue keeps that order.
+        dao.db.session.add(reward_ledger)
+        dao.db.session.flush()
+        dao.db.session.add(primary_ledger)
         dao.db.session.commit()
 
     payload = run_billing_renewal_event(
@@ -924,28 +970,19 @@ def test_referral_plan_reward_boundary_releases_all_due_reserved_cycle_grants(
             if ledger.entry_type == CREDIT_LEDGER_ENTRY_TYPE_EXPIRE
         ]
 
+        # Both orders were written for the same boundary. They are one queue:
+        # the reward reserved its credits first and starts now, the other
+        # plan follows it.
         assert subscription.current_period_start_at == boundary_at
         assert subscription.current_period_end_at == next_cycle_end
-        assert wallet.available_credits == Decimal("1050.0000000000")
-        assert wallet.reserved_credits == Decimal("0E-10")
-        assert bucket.available_credits == Decimal("1050.0000000000")
-        assert bucket.reserved_credits == Decimal("0E-10")
+        assert wallet.available_credits == Decimal("1000.0000000000")
+        assert wallet.reserved_credits == Decimal("50.0000000000")
+        assert bucket.available_credits == Decimal("1000.0000000000")
+        assert bucket.reserved_credits == Decimal("50.0000000000")
         assert bucket.expired_credits == Decimal("200.0000000000")
         assert bucket.effective_from == boundary_at
         assert bucket.effective_to == next_cycle_end
-        assert bucket.source_bid == "bill-referral-boundary-primary"
-        assert (
-            bucket.metadata_json["bill_order_bid"] == "bill-referral-boundary-primary"
-        )
-        assert (
-            ledgers["ledger-referral-boundary-primary"].metadata_json[
-                "bucket_credit_state"
-            ]
-            == "available"
-        )
-        assert ledgers["ledger-referral-boundary-primary"].balance_after == Decimal(
-            "50.0000000000"
-        )
+        assert bucket.source_bid == "bill-referral-boundary-reward"
         assert (
             ledgers["ledger-referral-boundary-reward"].metadata_json[
                 "bucket_credit_state"
@@ -953,7 +990,16 @@ def test_referral_plan_reward_boundary_releases_all_due_reserved_cycle_grants(
             == "available"
         )
         assert ledgers["ledger-referral-boundary-reward"].balance_after == Decimal(
-            "1050.0000000000"
+            "1000.0000000000"
+        )
+        waiting = ledgers["ledger-referral-boundary-primary"]
+        assert waiting.metadata_json["bucket_credit_state"] == "reserved"
+        assert waiting.consumable_from == next_cycle_end
+        assert waiting.expires_at > next_cycle_end
+        assert subscription.next_product_bid == "bill-product-plan-monthly-pro"
+        assert (
+            subscription.metadata_json["preorder_order_bid"]
+            == "bill-referral-boundary-primary"
         )
         assert len(expire_entries) == 1
         assert expire_entries[0].amount == Decimal("-200.0000000000")

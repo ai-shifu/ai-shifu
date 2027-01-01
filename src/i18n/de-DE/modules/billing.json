@@ -560,7 +560,7 @@
     "expiresInLabel": "Verbleibende Zeit",
     "expiresInValue": "Läuft in {countdown} ab",
     "planDescription": "Hier sind die Zahlungsdetails für Ihren Credit-Abonnement-Plan.",
-    "preorderDescription": "Dieses Paket wird jetzt vorbezahlt und wird wirksam, wenn der aktuelle Zyklus endet.",
+    "preorderDescription": "Dieses Paket wird jetzt vorbezahlt und wird wirksam, wenn Ihre bereits vorhandenen Tarife enden.",
     "prepaidOffsetLabel": "Anrechnung der Vorauszahlung",
     "priceLabel": "Preis",
     "processing": "Verarbeitung...",
@@ -583,7 +583,7 @@
     "topupDescription": "Sie fahren mit der Zahlungsbestätigung für ein einmaliges Credit-Paket fort.",
     "unsupported": "Diese Zahlungsmethode ist momentan nicht verfügbar.",
     "upgradeDescription": "Dieses Upgrade wird sofort wirksam.",
-    "upgradeWithPreorderDescription": "Das Upgrade wird sofort wirksam. Bereits geleistete Zahlungen für Vorausbestellungen werden angerechnet."
+    "upgradeWithPreorderDescription": "Das Upgrade wird sofort wirksam. Wartende Tarife beginnen, sobald der neue Tarif endet."
   },
   "common": {
     "empty": "Keine Daten vorhanden"
@@ -739,7 +739,8 @@
       "checkoutLoading": "Die Kasse öffnen...",
       "choosePlan": "Plan auswählen",
       "cycleSwitchDisabled": "Rechnungszyklusänderung nicht verfügbar",
-      "viewMonthly": "Monatsplan anzeigen"
+      "viewMonthly": "Monatsplan anzeigen",
+      "waitingPlanUpgradeDisabled": "Upgrade nicht möglich, solange ein Tarif wartet"
     },
     "annualSavings": "Sparen Sie {amount} pro Jahr im Vergleich zur monatlichen Abrechnung",
     "monthlyOnly": "Nur monatlich",
@@ -861,11 +862,10 @@
       "monthlySwitchDisabled": "Wechsel zur monatlichen Zahlung derzeit nicht möglich",
       "nonMemberTooltip": "Sie haben derzeit kein aktives Abonnement. Es ist keine Aktion nötig.",
       "preorderDowngrade": "Downgrade vorbestellen",
-      "preorderLocked": "Vorbestellung gesperrt",
-      "preorderLockedTooltip": "Eine Paketvorbestellung steht bereits aus. Es stehen nur sofortige Upgrades zur Verfügung.",
       "preorderProviderUnsupportedTooltip": "Paketvorbestellung ist nur für den aktuellen selbst verwalteten Zahlungskanal verfügbar.",
       "preorderRenewal": "Verlängerung im Voraus bezahlen",
-      "preorderScheduled": "Vorbestellt",
+      "preorderUnavailableTooltip": "Ein Tarif kann nicht vorbestellt werden, solange dieses Abo zum Periodenende ausläuft oder nicht aktiv ist.",
+      "preorderUpgrade": "Upgrade vorbestellen",
       "subscribeNow": "Jetzt abonnieren",
       "upgradeNow": "Jetzt upgraden"
     },

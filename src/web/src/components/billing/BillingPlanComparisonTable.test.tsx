@@ -51,10 +51,6 @@ const SUBSCRIBE = `${ACTIONS}.subscribeNow`;
 const UPGRADE = `${ACTIONS}.upgradeNow`;
 const RENEW = `${ACTIONS}.preorderRenewal`;
 const DOWNGRADE = `${ACTIONS}.preorderDowngrade`;
-const SCHEDULED = `${ACTIONS}.preorderScheduled`;
-const LOCKED = `${ACTIONS}.preorderLocked`;
-const CURRENT = `${ACTIONS}.currentSubscription`;
-const LOCKED_TOOLTIP = `${ACTIONS}.preorderLockedTooltip`;
 const UNSUPPORTED_TOOLTIP = `${ACTIONS}.preorderProviderUnsupportedTooltip`;
 const PROCESSING = 'module.billing.catalog.actions.processing';
 
@@ -272,7 +268,7 @@ describe('BillingPlanComparisonTable plan actions', () => {
     });
   });
 
-  describe('with an active subscription and no pending preorder', () => {
+  describe('with an active subscription', () => {
     test.each<BillingProvider>(['alipay', 'wechatpay'])(
       'a %s subscriber preorders a lower or the same plan and upgrades to a higher one',
       provider => {
@@ -336,6 +332,24 @@ describe('BillingPlanComparisonTable plan actions', () => {
       });
     });
 
+    test.each<[string, Providers, BillingProvider]>([
+      ['Alipay first', { alipay: true, wechatpay: true }, 'alipay'],
+      ['then WeChat Pay', { stripe: true, wechatpay: true }, 'wechatpay'],
+    ])(
+      'a manually granted subscriber stacks plans with a native provider, %s',
+      (_name, available, provider) => {
+        const observed = observe(
+          subscriber({
+            subscription: subscription({ billing_provider: 'manual' }),
+            available,
+          }),
+        );
+
+        expect(observed.lite).toEqual(open(DOWNGRADE, provider, 'preorder'));
+        expect(observed.pro).toEqual(open(RENEW, provider, 'preorder'));
+      },
+    );
+
     test('a manually granted subscriber upgrades with the first available provider', () => {
       expect(
         observe(
@@ -343,11 +357,30 @@ describe('BillingPlanComparisonTable plan actions', () => {
             subscription: subscription({ billing_provider: 'manual' }),
             available: { alipay: true, wechatpay: true },
           }),
+        ).max,
+      ).toEqual(open(UPGRADE, 'alipay', 'upgrade_immediate'));
+      expect(
+        observe(
+          subscriber({
+            subscription: subscription({ billing_provider: 'manual' }),
+            available: { stripe: true, wechatpay: true },
+          }),
+        ).max,
+      ).toEqual(open(UPGRADE, 'stripe', 'upgrade_immediate'));
+    });
+
+    test('a manually granted subscriber cannot stack a plan through Stripe', () => {
+      expect(
+        observe(
+          subscriber({
+            subscription: subscription({ billing_provider: 'manual' }),
+            available: { stripe: true },
+          }),
         ),
       ).toEqual({
         lite: closed(DOWNGRADE, 'muted', UNSUPPORTED_TOOLTIP),
         pro: closed(RENEW, 'muted', UNSUPPORTED_TOOLTIP),
-        max: open(UPGRADE, 'alipay', 'upgrade_immediate'),
+        max: open(UPGRADE, 'stripe', 'upgrade_immediate'),
       });
     });
 
@@ -500,23 +533,11 @@ describe('BillingPlanComparisonTable plan actions', () => {
     });
   });
 
-  describe('prepaid renewal limit of the current plan', () => {
-    test.each<[string, BillingPlan, number, boolean]>([
-      ['a monthly plan paid 10 days ahead', PRO, 10, false],
-      ['a monthly plan paid 29 days ahead', PRO, 29, false],
-      ['a monthly plan paid 45 days ahead', PRO, 45, true],
-      ['a yearly plan paid 200 days ahead', MAX, 200, false],
-      ['a yearly plan paid 400 days ahead', MAX, 400, true],
-      [
-        'a 7-day plan paid 5 days ahead',
-        plan('week', {
-          plan_tier: 5,
-          billing_interval: 'day',
-          billing_interval_count: 7,
-        }),
-        5,
-        false,
-      ],
+  describe('however far the paid period reaches', () => {
+    test.each<[string, BillingPlan, number]>([
+      ['a monthly plan paid 10 days ahead', PRO, 10],
+      ['a monthly plan paid 45 days ahead', PRO, 45],
+      ['a yearly plan paid 400 days ahead', MAX, 400],
       [
         'a 7-day plan paid 10 days ahead',
         plan('week', {
@@ -525,31 +546,26 @@ describe('BillingPlanComparisonTable plan actions', () => {
           billing_interval_count: 7,
         }),
         10,
-        true,
       ],
-    ])('%s', (_name, current, daysAhead, reached) => {
-      const observed = observe(
-        subscriber({
-          plans: [current],
-          currentPlan: current,
-          subscription: subscription({
-            product_bid: current.product_bid,
-            current_period_end_at: daysFromNow(daysAhead),
+    ])('%s can be stacked again', (_name, current, daysAhead) => {
+      expect(
+        observe(
+          subscriber({
+            plans: [current],
+            currentPlan: current,
+            subscription: subscription({
+              product_bid: current.product_bid,
+              current_period_end_at: daysFromNow(daysAhead),
+            }),
           }),
-        }),
-      )[current.product_bid];
-
-      expect(observed).toEqual(
-        reached
-          ? closed(SCHEDULED, 'muted', LOCKED_TOOLTIP)
-          : open(RENEW, 'wechatpay', 'preorder'),
-      );
+        )[current.product_bid],
+      ).toEqual(open(RENEW, 'wechatpay', 'preorder'));
     });
 
     test.each<[string, string | null]>([
       ['no period end', null],
       ['an unreadable period end', 'not a date'],
-    ])('the limit does not apply with %s', (_name, periodEnd) => {
+    ])('the current plan can be stacked with %s', (_name, periodEnd) => {
       expect(
         observe(
           subscriber({
@@ -559,42 +575,7 @@ describe('BillingPlanComparisonTable plan actions', () => {
       ).toEqual(open(RENEW, 'wechatpay', 'preorder'));
     });
 
-    test('the limit does not apply to a plan with a zero interval count', () => {
-      const broken = plan('broken', {
-        plan_tier: 20,
-        billing_interval_count: 0,
-      });
-
-      expect(
-        observe(
-          subscriber({
-            plans: [broken],
-            currentPlan: broken,
-            subscription: subscription({
-              product_bid: 'broken',
-              current_period_end_at: daysFromNow(400),
-            }),
-          }),
-        ).broken,
-      ).toEqual(open(RENEW, 'wechatpay', 'preorder'));
-    });
-
-    test('the limit only locks the current plan', () => {
-      const observed = observe(
-        subscriber({
-          subscription: subscription({
-            current_period_end_at: daysFromNow(45),
-          }),
-        }),
-      );
-
-      expect(observed.lite).toEqual(open(DOWNGRADE, 'wechatpay', 'preorder'));
-      expect(observed.max).toEqual(
-        open(UPGRADE, 'wechatpay', 'upgrade_immediate'),
-      );
-    });
-
-    test('the limit locks the current plan whatever the provider', () => {
+    test('a Stripe subscriber still cannot stack the current plan', () => {
       expect(
         observe(
           subscriber({
@@ -605,79 +586,67 @@ describe('BillingPlanComparisonTable plan actions', () => {
             available: { stripe: true },
           }),
         ).pro,
-      ).toEqual(closed(SCHEDULED, 'muted', LOCKED_TOOLTIP));
+      ).toEqual(closed(RENEW, 'muted', UNSUPPORTED_TOOLTIP));
     });
   });
 
-  describe('with a pending preorder', () => {
-    test('a preordered lower plan locks everything but an upgrade', () => {
+  describe('with a plan already waiting', () => {
+    test.each<[string, string]>([
+      ['a lower plan', 'lite'],
+      ['the current plan', 'pro'],
+      ['a higher plan', 'max'],
+    ])('%s that waits locks no button', (_name, waiting) => {
       expect(
         observe(
           subscriber({
-            subscription: subscription({ next_product_bid: 'lite' }),
+            subscription: subscription({ next_product_bid: waiting }),
           }),
         ),
       ).toEqual({
-        lite: closed(SCHEDULED, 'muted', LOCKED_TOOLTIP),
-        pro: closed(CURRENT, 'current'),
+        lite: open(DOWNGRADE, 'wechatpay', 'preorder'),
+        pro: open(RENEW, 'wechatpay', 'preorder'),
         max: open(UPGRADE, 'wechatpay', 'upgrade_immediate'),
       });
     });
 
-    test('a preordered renewal marks the current plan as scheduled', () => {
-      expect(
-        observe(
-          subscriber({
-            subscription: subscription({ next_product_bid: 'pro' }),
-          }),
-        ),
-      ).toEqual({
-        lite: closed(LOCKED, 'muted', LOCKED_TOOLTIP),
-        pro: closed(SCHEDULED, 'muted', LOCKED_TOOLTIP),
-        max: open(UPGRADE, 'wechatpay', 'upgrade_immediate'),
-      });
-    });
-
-    test('a preordered higher plan is scheduled, not offered as an upgrade', () => {
-      expect(
-        observe(
-          subscriber({
-            subscription: subscription({ next_product_bid: 'max' }),
-          }),
-        ),
-      ).toEqual({
-        lite: closed(LOCKED, 'muted', LOCKED_TOOLTIP),
-        pro: closed(CURRENT, 'current'),
-        max: closed(SCHEDULED, 'muted', LOCKED_TOOLTIP),
-      });
-    });
-
-    test('the upgrade is closed when the provider of the subscription is unavailable', () => {
+    test('every button is closed when the provider of the subscription is unavailable', () => {
       expect(
         observe(
           subscriber({
             subscription: subscription({ next_product_bid: 'lite' }),
             available: { stripe: true },
           }),
-        ).max,
-      ).toEqual(closed(UPGRADE, 'primary'));
+        ),
+      ).toEqual({
+        lite: closed(DOWNGRADE, 'muted', UNSUPPORTED_TOOLTIP),
+        pro: closed(RENEW, 'muted', UNSUPPORTED_TOOLTIP),
+        max: closed(UPGRADE, 'primary'),
+      });
     });
 
-    test('a manually granted subscriber cannot upgrade over a preorder', () => {
+    test('a manually granted subscriber upgrades natively, never through Stripe', () => {
+      const waiting = subscription({
+        billing_provider: 'manual',
+        next_product_bid: 'lite',
+      });
+
       expect(
         observe(
           subscriber({
-            subscription: subscription({
-              billing_provider: 'manual',
-              next_product_bid: 'lite',
-            }),
+            subscription: waiting,
             available: { stripe: true, wechatpay: true },
           }),
+        ).max,
+      ).toEqual(open(UPGRADE, 'wechatpay', 'upgrade_immediate'));
+      // Stripe would take the cycle over and strand the waiting plan.
+      expect(
+        observe(
+          subscriber({ subscription: waiting, available: { stripe: true } }),
         ).max,
       ).toEqual(closed(UPGRADE, 'primary'));
     });
 
-    test('a trial subscriber upgrades over a preorder with the first available provider', () => {
+    test('a trial subscriber upgrades natively, never through Stripe', () => {
       expect(
         observe(
           subscriber({
@@ -692,13 +661,13 @@ describe('BillingPlanComparisonTable plan actions', () => {
           }),
         ),
       ).toEqual({
-        lite: closed(SCHEDULED, 'muted', LOCKED_TOOLTIP),
-        pro: open(UPGRADE, 'stripe', 'upgrade_immediate'),
-        max: open(UPGRADE, 'stripe', 'upgrade_immediate'),
+        lite: open(UPGRADE, 'wechatpay', 'upgrade_immediate'),
+        pro: open(UPGRADE, 'wechatpay', 'upgrade_immediate'),
+        max: open(UPGRADE, 'wechatpay', 'upgrade_immediate'),
       });
     });
 
-    test('a retired Ping++ subscriber upgrades over a preorder natively', () => {
+    test('a retired Ping++ subscriber upgrades over a waiting plan natively', () => {
       expect(
         observe(
           subscriber({
@@ -710,19 +679,6 @@ describe('BillingPlanComparisonTable plan actions', () => {
           }),
         ).max,
       ).toEqual(open(UPGRADE, 'alipay', 'upgrade_immediate'));
-    });
-
-    test('the prepaid renewal limit does not change a pending preorder', () => {
-      expect(
-        observe(
-          subscriber({
-            subscription: subscription({
-              next_product_bid: 'lite',
-              current_period_end_at: daysFromNow(45),
-            }),
-          }),
-        ).pro,
-      ).toEqual(closed(CURRENT, 'current'));
     });
   });
 

@@ -24,6 +24,7 @@ import {
   formatBillingPrice,
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
+  hasQueuedBillingPlan,
   isBillingSubscriptionActive,
   resolveBillingProductPayableAmount,
   resolveFirstAvailableBillingProvider,
@@ -110,7 +111,12 @@ export function BillingOverviewTab({
   }
 
   const [showcaseTab, setShowcaseTab] = useState<ShowcaseTab>('plans');
-  const checkout = useBillingCheckout({ refreshBillingData });
+  const hasWaitingPlan = hasQueuedBillingPlan(overview?.subscription);
+  const checkout = useBillingCheckout({
+    refreshBillingData,
+    // The payment screen keeps the explanation the confirmation gave.
+    hasWaitingPlan,
+  });
   const { checkoutTarget, checkoutLoadingKey, qrCheckout, stripeRedirect } =
     checkout;
   const [subscriptionActionLoading, setSubscriptionActionLoading] = useState<
@@ -256,12 +262,12 @@ export function BillingOverviewTab({
   const dialogProviderLabel = checkoutTarget
     ? resolveCheckoutChannelLabel(t, checkoutTarget)
     : '';
-  const dialogHasPrepaidOffset =
+  const dialogHasWaitingPlan =
     checkoutTarget?.kind === 'plan' &&
     checkoutTarget.action === 'upgrade_immediate' &&
-    Boolean(overview?.subscription?.next_product_bid);
+    hasWaitingPlan;
   const dialogDescription = checkoutTarget
-    ? t(resolveCheckoutDescriptionKey(checkoutTarget, dialogHasPrepaidOffset))
+    ? t(resolveCheckoutDescriptionKey(checkoutTarget, dialogHasWaitingPlan))
     : '';
   const loadError = overviewError || catalogError;
   // Trial column hidden in the comparison table; keep trial data wiring so the
@@ -299,7 +305,9 @@ export function BillingOverviewTab({
         onAlertAction={handleAlertAction}
       />
 
-      {activeSubscription?.next_product_bid && pendingPreorderPlan ? (
+      {hasWaitingPlan &&
+      activeSubscription?.next_product_bid &&
+      pendingPreorderPlan ? (
         <div
           className='rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800'
           data-testid='billing-pending-preorder-banner'

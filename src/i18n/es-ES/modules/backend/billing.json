@@ -28,11 +28,9 @@
     "referralRewardProductMismatch": "El plan de recompensa por invitación no coincide con el producto de facturación. Contacta con el administrador para revisar la campaña.",
     "subscriptionCheckoutBusy": "La solicitud de compra del plan aún se está procesando. Inténtalo más tarde.",
     "subscriptionInactive": "Compra primero un plan de créditos. Solo puedes usar paquetes de créditos mientras tengas un plan de créditos activo.",
-    "subscriptionPreorderAlreadyExists": "Este plan ya tiene un pedido anticipado pendiente de activación. Resuélvelo antes de hacer otro.",
     "subscriptionPreorderProviderUnsupported": "Por ahora, los pedidos anticipados de planes solo se admiten con canales de pago gestionados directamente.",
-    "subscriptionPreorderTargetInvalid": "Solo puedes comprar por anticipado una renovación del plan actual o el cambio a un plan inferior al terminar el ciclo.",
     "subscriptionPreorderUnavailable": "El estado actual del plan no permite compras anticipadas.",
-    "subscriptionUpgradeAmountInvalid": "El importe a pagar por la mejora debe ser mayor que 0 después de aplicar el descuento del pedido anticipado. Contacta con el administrador para ajustar el precio del plan.",
-    "subscriptionUpgradeOnly": "Mientras el plan actual siga vigente, solo puedes cambiar a uno superior; no puedes comprar el mismo plan ni uno inferior."
+    "subscriptionUpgradeOnly": "Mientras el plan actual siga vigente, solo puedes cambiar a uno superior; no puedes comprar el mismo plan ni uno inferior.",
+    "subscriptionUpgradePeriodTooShort": "Este plan terminaría antes que tu plan actual, por lo que no puede empezar ahora. Elige que empiece cuando termine tu plan actual."
   }
 }

@@ -28,11 +28,9 @@
     "referralRewardProductMismatch": "邀请奖励套餐配置与计费商品不匹配，请联系管理员检查活动配置。",
     "subscriptionCheckoutBusy": "当前套餐购买请求正在处理中，请稍后重试。",
     "subscriptionInactive": "请先购买积分套餐；账户下存在有效期内的积分套餐时，才可以使用积分包。",
-    "subscriptionPreorderAlreadyExists": "当前套餐已有待生效的预购订单，请先处理后再发起新的预购",
     "subscriptionPreorderProviderUnsupported": "套餐预购当前仅支持自管支付渠道",
-    "subscriptionPreorderTargetInvalid": "套餐预购仅支持续购当前套餐或在周期结束时切换到更低档套餐",
     "subscriptionPreorderUnavailable": "当前套餐状态暂不支持预购",
-    "subscriptionUpgradeAmountInvalid": "预购抵扣后的升级应付金额必须大于 0，请联系管理员调整套餐价格后再试",
-    "subscriptionUpgradeOnly": "当前套餐在有效期内仅支持升级，不能购买同级或更低档套餐"
+    "subscriptionUpgradeOnly": "当前套餐在有效期内仅支持升级，不能购买同级或更低档套餐",
+    "subscriptionUpgradePeriodTooShort": "该套餐的到期时间早于当前套餐，无法立即生效。请选择在当前套餐到期后生效。"
   }
 }

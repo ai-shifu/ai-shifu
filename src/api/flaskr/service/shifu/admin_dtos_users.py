@@ -404,13 +404,14 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
     )
     package_deferred_start_at: datetime | None = Field(
         default=None,
-        description="End of the active period, or null when a grant takes effect immediately",
+        description="When the last plan the user already holds ends, or null when a grant takes effect immediately",
+    )
+    package_running_period_end_at: datetime | None = Field(
+        default=None,
+        description="When the running period ends, or null without a subscription. A plan granted immediately ends no earlier than this.",
     )
     package_grant_restriction: (
-        Literal[
-            "provider_managed", "preorder_pending", "renewal_pending", "immediate_only"
-        ]
-        | None
+        Literal["provider_managed", "immediate_only", "renewal_pending"] | None
     ) = Field(
         default=None,
         description="Account-level restriction on the available grant options",
@@ -437,6 +438,7 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         return {
             "plans": [item.__json__() for item in self.plans],
             "package_deferred_start_at": self.package_deferred_start_at,
+            "package_running_period_end_at": self.package_running_period_end_at,
             "package_grant_restriction": self.package_grant_restriction,
             "current_subscription_product_display_name_i18n_key": (
                 self.current_subscription_product_display_name_i18n_key
@@ -461,11 +463,15 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
     )
     effective_mode: Literal["after_current", "immediate"] = Field(
         default="after_current",
-        description="Preorder the next period or activate now",
+        description="Stack behind the plans already held, or overlap the running plan now",
     )
     expected_deferred_start_at: datetime | None = Field(
         default=None,
-        description="Previewed current period end, or explicit null if there was no active plan",
+        description="Previewed start of a stacked plan, or explicit null if there was no active plan",
+    )
+    expected_running_period_end_at: datetime | None = Field(
+        default=None,
+        description="Previewed running period end for an immediate grant, or null without an active plan",
     )
     note: str = Field(default="", description="Optional operator note")
 
@@ -473,7 +479,11 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
         """Return the operator user package grant request as JSON-compatible data."""
         # Keep legacy requests intact. An explicit null preview asserts
         # that no plan was active and must survive a request round trip.
-        timing_fields = {"effective_mode", "expected_deferred_start_at"}
+        timing_fields = {
+            "effective_mode",
+            "expected_deferred_start_at",
+            "expected_running_period_end_at",
+        }
         return self.model_dump(exclude=timing_fields - self.model_fields_set)
 
 

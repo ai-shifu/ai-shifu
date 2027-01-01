@@ -4,16 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import contextmanager, suppress
 from dataclasses import asdict
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import click
 from flask import current_app
 from flask.cli import with_appcontext
+from flaskr.common import cache_provider
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
+from flaskr.service.common.models import AppError, raise_error
 from flaskr.service.config.models import Config
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_LEARN,
@@ -34,6 +37,7 @@ from flaskr.service.user.repository import (
 from flaskr.util.datetime import now_utc, to_utc_iso
 from flaskr.util.uuid import generate_id
 
+from .checkout import load_subscription_for_checkout, subscription_checkout_lock_key
 from .consts import (
     ALLOCATION_INTERVAL_MANUAL,
     ALLOCATION_INTERVAL_ONE_TIME,
@@ -56,7 +60,6 @@ from .consts import (
     BILLING_ORDER_STATUS_TIMEOUT,
     BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
-    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_ORDER_TYPE_TOPUP,
     BILLING_PRODUCT_STATUS_ACTIVE,
     BILLING_PRODUCT_STATUS_INACTIVE,
@@ -68,22 +71,20 @@ from .consts import (
     BILLING_PROVIDER_PRICE_STATUS_DRAFT,
     BILLING_PROVIDER_PRICE_STATUS_INVALID,
     BILLING_PROVIDER_PRICE_STATUS_RETIRED,
-    BILLING_RENEWAL_EVENT_STATUS_CANCELED,
     BILLING_RENEWAL_EVENT_STATUS_FAILED,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
-    BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
+    BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+    BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+    BILLING_RENEWAL_EVENT_TYPE_RECONCILE,
+    BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
     BILLING_RENEWAL_EVENT_TYPE_RETRY,
     BILLING_SUBSCRIPTION_STATUS_CANCEL_SCHEDULED,
-    BILLING_SUBSCRIPTION_STATUS_LABELS,
     BILLING_SUBSCRIPTION_STATUS_PAST_DUE,
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
     CREDIT_USAGE_RATE_SEEDS,
 )
 from .credit_audit import audit_credit_state
-from .cycles import (
-    calculate_self_managed_billing_cycle_end,
-)
 from .daily_aggregates import (
     detect_daily_aggregate_rebuild_range,
     rebuild_daily_aggregates,
@@ -92,6 +93,7 @@ from .manual_credit_grants import (
     MANUAL_CREDIT_GRANT_SOURCES,
     grant_manual_credits_to_user,
 )
+from .manual_plan_grants import check_plan_payments, has_reserved_plan_credits
 from .manual_records import build_manual_paid_order, build_manual_subscription
 from .models import (
     BillingDailyUsageMetric,
@@ -114,6 +116,13 @@ from .payment_policy import (
     STRIPE_PROVIDER,
     WECHATPAY_PROVIDER,
 )
+from .plan_placement import (
+    PLAN_PLACEMENT_STACK,
+    PLAN_PLACEMENT_START_NOW,
+    PlanCycleUnavailableError,
+    place_granted_plan,
+    resolve_plan_stack_restriction,
+)
 from .primitives import coerce_datetime
 from .provider_price_mappings import (
     ProviderPriceMappingError,
@@ -128,15 +137,17 @@ from .provider_price_mappings import (
 )
 from .queries import (
     load_plan_product_by_bid,
-    load_primary_active_subscription,
 )
 from .renewal import retry_billing_renewal_event, run_billing_renewal_event
+from .renewal_event_transitions import (
+    cancel_subscription_renewal_events,
+    upsert_subscription_renewal_event,
+)
 from .settlement import backfill_bill_usage_settlement
 from .subscription_repairs import (
     repair_subscription_cycle_mismatches,
     repair_topup_grant_expiries,
 )
-from .subscriptions import is_self_managed_billing_provider
 from .trials import backfill_missing_creator_trial_credits
 from .wallets import (
     rebuild_credit_wallet_snapshots,
@@ -145,6 +156,9 @@ from .wallets import (
     repair_renewal_state_drift,
     restore_wrongly_expired_credit_pack_buckets,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 _PRODUCT_TYPE_LABELS = {
     "custom": BILLING_PRODUCT_TYPE_CUSTOM,
@@ -711,6 +725,15 @@ def register_billing_commands(console: object) -> None:
         help="Optional end datetime (ISO-8601 or YYYY-MM-DD).",
     )
     @click.option("--note", default="", help="Optional audit note.")
+    @click.option(
+        "--after-current",
+        is_flag=True,
+        default=False,
+        help=(
+            "Start the plan when everything the user already holds has ended, "
+            "instead of now."
+        ),
+    )
     @with_appcontext
     def grant_plan_command(
         identify: str,
@@ -718,6 +741,7 @@ def register_billing_commands(console: object) -> None:
         product_code: str,
         effective_to: str,
         note: str,
+        after_current: bool,
     ) -> None:
         """Grant one billing plan to a user resolved by phone or email."""
         payload = grant_billing_plan_by_identify(
@@ -726,6 +750,7 @@ def register_billing_commands(console: object) -> None:
             product_code=product_code,
             effective_to=effective_to,
             note=note,
+            after_current=after_current,
         )
         _echo_payload(payload)
 
@@ -2163,6 +2188,26 @@ def _format_provider_price_mapping_error(exc: ProviderPriceMappingError) -> str:
     )
 
 
+@contextmanager
+def _plan_grant_lock(creator_bid: str) -> Iterator[None]:
+    """Hold the lock a customer checkout of this creator also takes."""
+    grant_lock = cache_provider.cache.lock(
+        subscription_checkout_lock_key(current_app, creator_bid),
+        timeout=30,
+        blocking_timeout=5,
+    )
+    if not grant_lock.acquire(blocking=True):
+        error_message = (
+            "A checkout or another grant is running for this user. Try again."
+        )
+        raise click.ClickException(error_message)
+    try:
+        yield
+    finally:
+        with suppress(Exception):
+            grant_lock.release()
+
+
 def grant_billing_plan_by_identify(
     *,
     identify: str,
@@ -2170,8 +2215,9 @@ def grant_billing_plan_by_identify(
     product_code: str = "",
     effective_to: str = "",
     note: str = "",
+    after_current: bool = False,
 ) -> dict[str, object]:
-    """Grant billing plan by identify."""
+    """Grant a plan to a user: on top of the running plan, or behind what they hold."""
     normalized_identify = str(identify or "").strip()
     if not normalized_identify:
         error_message = "--identify is required."
@@ -2188,9 +2234,25 @@ def grant_billing_plan_by_identify(
         error_message = "Pass exactly one of --product-bid or --product-code."
         raise click.ClickException(error_message)
     normalized_effective_to = str(effective_to or "").strip()
+    if after_current and normalized_effective_to:
+        # A plan that waits always gets one cycle of its own.
+        error_message = "--effective-to cannot be combined with --after-current."
+        raise click.ClickException(error_message)
 
+    # The creator is resolved in a unit of work of its own. The grant then
+    # starts its transaction while it holds the lock, so everything it reads
+    # includes what a checkout committed before releasing the lock.
     with unit_of_work():
-        aggregate = load_user_aggregate_by_identifier(normalized_identify)
+        target = load_user_aggregate_by_identifier(normalized_identify)
+        creator_bid = target.user_bid if target is not None else ""
+    if not creator_bid:
+        message = f"No user found for identify: {normalized_identify}"
+        raise click.ClickException(message)
+
+    # A grant and a customer checkout of one creator never run together. The
+    # lock is released after the unit of work has committed.
+    with _plan_grant_lock(creator_bid), unit_of_work():
+        aggregate = load_user_aggregate(creator_bid)
         if aggregate is None:
             message = f"No user found for identify: {normalized_identify}"
             raise click.ClickException(message)
@@ -2209,16 +2271,20 @@ def grant_billing_plan_by_identify(
             creator_role_granted = True
             aggregate = load_user_aggregate(aggregate.user_bid) or aggregate
 
-        existing_subscription = load_primary_active_subscription(
-            aggregate.user_bid,
-            as_of=now_utc(),
-        )
-        order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_START
-        if existing_subscription is not None:
+        try:
+            # Establish that the plan really is still running under the lock.
+            # A due preorder must not be treated as a running plan.
+            existing_subscription = load_subscription_for_checkout(
+                aggregate.user_bid,
+                due_preorder_error="server.billing.manualPlanGrantRenewalConflict",
+            )
             if (
-                str(existing_subscription.product_bid or "").strip()
+                not after_current
+                and existing_subscription is not None
+                and str(existing_subscription.product_bid or "").strip()
                 == product.product_bid
             ):
+                # Running the command again must not hand the plan out twice.
                 return {
                     "status": "noop_active",
                     "identify": normalized_identify,
@@ -2236,11 +2302,23 @@ def grant_billing_plan_by_identify(
                     "email": aggregate.email,
                     "mobile": aggregate.mobile,
                 }
+            # Only a new grant can conflict with an open customer checkout
+            # or strand credits reserved on a subscription that ended.
+            check_plan_payments(aggregate.user_bid, now_utc())
+            if existing_subscription is None and has_reserved_plan_credits(
+                aggregate.user_bid
+            ):
+                raise_error("server.billing.manualPlanGrantRenewalConflict")
+        except AppError as exc:
+            raise click.ClickException(str(exc.message)) from exc
+        current_product = None
+        if existing_subscription is not None:
             current_product = load_plan_product_by_bid(
                 existing_subscription.product_bid
             )
-            if not is_self_managed_billing_provider(
-                existing_subscription.billing_provider
+            if (
+                resolve_plan_stack_restriction(existing_subscription, current_product)
+                == "provider_managed"
             ):
                 error_message = (
                     "User already has an active provider-managed subscription. "
@@ -2252,39 +2330,56 @@ def grant_billing_plan_by_identify(
                     "Active billing plan not found for the current subscription."
                 )
                 raise click.ClickException(error_message)
-            if int(product.sort_order or 0) <= int(current_product.sort_order or 0):
-                error_message = (
-                    "The current subscription is still active. "
-                    "Operator grant only supports upgrades to a higher-tier plan."
-                )
-                raise click.ClickException(error_message)
-            order_type = BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE
 
         granted_at = now_utc()
-        cycle_end_at = (
+        requested_cycle_end_at = (
             _parse_effective_to_option(normalized_effective_to)
             if normalized_effective_to
-            else calculate_self_managed_billing_cycle_end(
-                product,
-                cycle_start_at=granted_at,
-            )
+            else None
         )
-        if cycle_end_at is None:
+        if requested_cycle_end_at is not None and requested_cycle_end_at <= granted_at:
+            error_message = "--effective-to must be later than now."
+            raise click.ClickException(error_message)
+        try:
+            placement = place_granted_plan(
+                existing_subscription,
+                current_product,
+                product,
+                kind=(
+                    PLAN_PLACEMENT_STACK if after_current else PLAN_PLACEMENT_START_NOW
+                ),
+                now=granted_at,
+                cycle_end_at=requested_cycle_end_at,
+            )
+        except PlanCycleUnavailableError as exc:
             error_message = (
                 "Target product does not support one-cycle manual activation."
             )
-            raise click.ClickException(error_message)
-        if cycle_end_at <= granted_at:
-            error_message = "--effective-to must be later than now."
+            raise click.ClickException(error_message) from exc
+        except AppError as exc:
+            # The placement rules refused the plan; say why in their words.
+            raise click.ClickException(str(exc.message)) from exc
+        cycle_end_at = placement.cycle_end_at
+        if (
+            requested_cycle_end_at is not None
+            and cycle_end_at != requested_cycle_end_at
+        ):
+            # A plan that starts now never shortens the running period, so
+            # an earlier end cannot be honoured. Say so instead of granting
+            # a different period than the one asked for.
+            error_message = (
+                "--effective-to cannot be earlier than the end of the running "
+                f"period ({to_utc_iso(cycle_end_at)})."
+            )
             raise click.ClickException(error_message)
 
         subscription_metadata = {
             "manual_grant": True,
             "manual_grant_source": "cli",
         }
-        if normalized_effective_to:
+        if requested_cycle_end_at is not None:
             subscription_metadata["manual_grant_effective_to"] = (
-                cycle_end_at.isoformat()
+                requested_cycle_end_at.isoformat()
             )
         if normalized_note:
             subscription_metadata["manual_grant_note"] = normalized_note
@@ -2294,11 +2389,17 @@ def grant_billing_plan_by_identify(
             "manual_grant": True,
             "manual_grant_source": "cli",
         }
-        if normalized_effective_to:
+        if requested_cycle_end_at is not None:
             order_metadata["effective_to"] = cycle_end_at.isoformat()
             order_metadata["applied_cycle_end_at"] = cycle_end_at.isoformat()
         if normalized_note:
             order_metadata["note"] = normalized_note
+        if placement.is_stacked:
+            order_metadata.update(
+                placement.preorder_metadata(
+                    existing_subscription, checkout_started=False
+                )
+            )
 
         if existing_subscription is None:
             subscription = build_manual_subscription(
@@ -2311,22 +2412,23 @@ def grant_billing_plan_by_identify(
             )
         else:
             subscription = existing_subscription
-            subscription.metadata_json = {
-                **(
-                    subscription.metadata_json
-                    if isinstance(subscription.metadata_json, dict)
-                    else {}
-                ),
-                **subscription_metadata,
-            }
-            subscription.updated_at = granted_at
+            if not placement.is_stacked:
+                subscription.metadata_json = {
+                    **(
+                        subscription.metadata_json
+                        if isinstance(subscription.metadata_json, dict)
+                        else {}
+                    ),
+                    **subscription_metadata,
+                }
+                subscription.updated_at = granted_at
         db.session.add(subscription)
         db.session.flush()
 
         order = build_manual_paid_order(
             bill_order_bid=generate_id(current_app),
             creator_bid=aggregate.user_bid,
-            order_type=order_type,
+            order_type=placement.order_type,
             product_bid=product.product_bid,
             subscription_bid=subscription.subscription_bid,
             currency=product.currency,
@@ -2347,7 +2449,10 @@ def grant_billing_plan_by_identify(
                 previous_status=None,
             )
         )
-        _enforce_manual_subscription_expire_event(subscription)
+        # A queued gift has not taken over the running plan. Its switch
+        # and the running plan's events were scheduled together at grant.
+        if not placement.is_stacked:
+            _enforce_manual_subscription_expire_event(subscription)
 
     payload = {
         "status": "granted",
@@ -2361,6 +2466,9 @@ def grant_billing_plan_by_identify(
         "billing_provider": subscription.billing_provider,
         "current_period_start_at": subscription.current_period_start_at,
         "current_period_end_at": subscription.current_period_end_at,
+        "effective_mode": "after_current" if placement.is_stacked else "immediate",
+        "plan_cycle_start_at": placement.cycle_start_at,
+        "plan_cycle_end_at": placement.cycle_end_at,
         "email": aggregate.email,
         "mobile": aggregate.mobile,
     }
@@ -2659,69 +2767,26 @@ def _enforce_manual_subscription_expire_event(
     if scheduled_at is None:
         return
 
-    pending_statuses = (
-        BILLING_RENEWAL_EVENT_STATUS_PENDING,
-        BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
-        BILLING_RENEWAL_EVENT_STATUS_FAILED,
-    )
-    payload = {
-        "subscription_bid": subscription.subscription_bid,
-        "creator_bid": subscription.creator_bid,
-        "product_bid": subscription.product_bid,
-        "next_product_bid": str(subscription.next_product_bid or "").strip() or None,
-        "status": BILLING_SUBSCRIPTION_STATUS_LABELS.get(
-            int(subscription.status or 0),
-            "active",
+    # Granting a shorter plan keeps the current boundary. Lifecycle sync
+    # may already have canceled the expiry at that exact time. Reuse it
+    # without taking an event away from a worker that has claimed it.
+    cancel_subscription_renewal_events(
+        subscription.subscription_bid,
+        event_types=(
+            BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
+            BILLING_RENEWAL_EVENT_TYPE_RETRY,
+            BILLING_RENEWAL_EVENT_TYPE_CANCEL_EFFECTIVE,
+            BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+            BILLING_RENEWAL_EVENT_TYPE_RECONCILE,
         ),
-        "cancel_at_period_end": bool(subscription.cancel_at_period_end),
-        "manual_grant": True,
-    }
-    now = now_utc()
-    expire_event: BillingRenewalEvent | None = None
-    rows = (
-        BillingRenewalEvent.query.filter(
-            BillingRenewalEvent.deleted == 0,
-            BillingRenewalEvent.subscription_bid == subscription.subscription_bid,
-            BillingRenewalEvent.status.in_(pending_statuses),
-        )
-        .order_by(BillingRenewalEvent.id.desc())
-        .all()
     )
-
-    for row in rows:
-        if (
-            row.event_type == BILLING_RENEWAL_EVENT_TYPE_EXPIRE
-            and row.scheduled_at == scheduled_at
-        ):
-            expire_event = row
-            continue
-        row.status = BILLING_RENEWAL_EVENT_STATUS_CANCELED
-        row.processed_at = now
-        row.updated_at = now
-        db.session.add(row)
-
-    if expire_event is None:
-        expire_event = BillingRenewalEvent(
-            renewal_event_bid=generate_id(current_app),
-            subscription_bid=subscription.subscription_bid,
-            creator_bid=subscription.creator_bid,
-            event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
-            scheduled_at=scheduled_at,
-            status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
-            attempt_count=0,
-            last_error="",
-            payload_json=payload,
-            processed_at=None,
-        )
-    else:
-        expire_event.creator_bid = subscription.creator_bid
-        expire_event.status = BILLING_RENEWAL_EVENT_STATUS_PENDING
-        expire_event.last_error = ""
-        expire_event.payload_json = payload
-        expire_event.processed_at = None
-        expire_event.updated_at = now
-
-    db.session.add(expire_event)
+    upsert_subscription_renewal_event(
+        current_app,
+        subscription,
+        event_type=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+        scheduled_at=scheduled_at,
+        manual_grant=True,
+    )
 
 
 def _serialize_cli_payload(payload: object) -> object:

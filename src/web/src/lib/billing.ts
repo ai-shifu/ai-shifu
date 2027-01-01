@@ -332,6 +332,16 @@ export function buildBillingSwrKey(baseKey: string, ...parts: unknown[]) {
   return [baseKey, ...parts] as const;
 }
 
+export function hasQueuedBillingPlan(
+  subscription: BillingSubscription | null | undefined,
+): boolean {
+  // Older servers only expose the next product. It may be a scheduled
+  // change without an order, so an explicit false must take precedence.
+  return (
+    subscription?.has_waiting_plan ?? Boolean(subscription?.next_product_bid)
+  );
+}
+
 export function isBillingSubscriptionActive(
   subscription: BillingSubscription | null | undefined,
 ): subscription is BillingSubscription {

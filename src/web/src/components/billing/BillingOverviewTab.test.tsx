@@ -89,15 +89,13 @@ jest.mock('@/api', () => ({
   },
 }));
 
-jest.mock(
-  'swr',
-  () => ({
-    __esModule: true,
-    default: jest.fn(),
-    mutate: jest.fn(),
-  }),
-  { virtual: true },
-);
+// The tab and its tests must use the same installed SWR module even when
+// another billing suite has already resolved it.
+jest.mock('swr', () => ({
+  __esModule: true,
+  default: jest.fn(),
+  mutate: jest.fn(),
+}));
 
 jest.mock('@/hooks/use-billing-data', () => ({
   __esModule: true,
@@ -1211,7 +1209,7 @@ describe('BillingOverviewTab', () => {
           status: 'active',
           billing_provider: 'manual',
           current_period_start_at: '2026-05-01T00:00:00Z',
-          current_period_end_at: '2099-07-31T15:59:59Z',
+          current_period_end_at: futureIso(10),
           grace_period_end_at: null,
           cancel_at_period_end: false,
           next_product_bid: null,
@@ -1290,7 +1288,10 @@ describe('BillingOverviewTab', () => {
     ).not.toBeInTheDocument();
   });
 
-  function mockLegacyPingxxSubscription(nextProductBid: string | null = null) {
+  function mockLegacyPingxxSubscription(
+    nextProductBid: string | null = null,
+    hasWaitingPlan?: boolean,
+  ) {
     mockUseBillingOverview.mockReturnValue({
       data: {
         creator_bid: 'creator-1',
@@ -1311,6 +1312,7 @@ describe('BillingOverviewTab', () => {
           grace_period_end_at: null,
           cancel_at_period_end: false,
           next_product_bid: nextProductBid,
+          has_waiting_plan: hasWaitingPlan,
           last_renewed_at: null,
           last_failed_at: null,
         },
@@ -1509,7 +1511,7 @@ describe('BillingOverviewTab', () => {
     });
   });
 
-  test('disables same-tier renewal when the current period already includes a prepaid cycle', () => {
+  test('keeps same-tier renewal open however far the paid period reaches', () => {
     mockEnvState.paymentChannels = ['wechatpay'];
     mockEnvState.stripeEnabled = 'false';
     mockUseBillingOverview.mockReturnValue({
@@ -1548,9 +1550,9 @@ describe('BillingOverviewTab', () => {
     const currentPlanAction = screen.getByTestId(
       'billing-plan-card-bill-product-plan-monthly-action',
     );
-    expect(currentPlanAction).toBeDisabled();
+    expect(currentPlanAction).toBeEnabled();
     expect(currentPlanAction).toHaveTextContent(
-      'module.billing.package.actions.preorderScheduled',
+      'module.billing.package.actions.preorderRenewal',
     );
   });
 
@@ -1603,7 +1605,38 @@ describe('BillingOverviewTab', () => {
     ).not.toBeInTheDocument();
   });
 
-  test('shows pending preorder and only lets higher-tier checkout use offset', async () => {
+  test.each([true, false])(
+    'uses the actual queue for the upgrade description (waiting: %s)',
+    async waiting => {
+      const user = userEvent.setup();
+      mockEnvState.paymentChannels = ['wechatpay'];
+      mockEnvState.stripeEnabled = 'false';
+      mockLegacyPingxxSubscription(
+        waiting ? null : 'bill-product-plan-monthly-pro',
+        waiting,
+      );
+      renderOverviewTab();
+      expect(
+        screen.queryByTestId('billing-pending-preorder-banner'),
+      ).toBeNull();
+      await act(async () => {
+        await user.click(
+          screen.getByTestId(
+            'billing-plan-card-bill-product-plan-monthly-pro-action',
+          ),
+        );
+      });
+      expect(
+        screen.getByText(
+          waiting
+            ? 'module.billing.checkout.upgradeWithPreorderDescription'
+            : 'module.billing.checkout.upgradeDescription',
+        ),
+      ).toBeInTheDocument();
+    },
+  );
+
+  test('shows the waiting plan, locks no plan and charges an upgrade in full', async () => {
     const user = userEvent.setup();
     mockEnvState.paymentChannels = ['wechatpay'];
     mockEnvState.stripeEnabled = 'false';
@@ -1623,7 +1656,7 @@ describe('BillingOverviewTab', () => {
           status: 'active',
           billing_provider: 'wechatpay',
           current_period_start_at: '2026-04-01T00:00:00Z',
-          current_period_end_at: '2099-07-31T00:00:00Z',
+          current_period_end_at: futureIso(10),
           grace_period_end_at: null,
           cancel_at_period_end: false,
           next_product_bid: 'bill-product-plan-monthly-pro',
@@ -1644,8 +1677,8 @@ describe('BillingOverviewTab', () => {
       status: 'pending',
       checkout_type: 'subscription_upgrade',
       effective_mode: 'immediate',
-      prepaid_offset_amount: 40000,
-      payable_amount: 760000,
+      prepaid_offset_amount: 0,
+      payable_amount: 800100,
       payment_payload: {
         credential: {
           wx_pub_qr: 'https://wechatpay.test/upgrade-wechat-qr',
@@ -1662,12 +1695,15 @@ describe('BillingOverviewTab', () => {
       screen.getByTestId(
         'billing-plan-card-bill-product-plan-monthly-pro-action',
       ),
-    ).toHaveTextContent('module.billing.package.actions.preorderScheduled');
+    ).toHaveTextContent('module.billing.package.actions.upgradeNow');
     expect(
       screen.getByTestId(
         'billing-plan-card-bill-product-plan-monthly-pro-action',
       ),
-    ).toBeDisabled();
+    ).toBeEnabled();
+    expect(
+      screen.getByTestId('billing-plan-card-bill-product-plan-monthly-action'),
+    ).toBeEnabled();
 
     await act(async () => {
       await user.click(
@@ -1676,6 +1712,12 @@ describe('BillingOverviewTab', () => {
         ),
       );
     });
+    // The waiting plan is kept: it moves behind the plan bought now.
+    expect(
+      screen.getByText(
+        'module.billing.checkout.upgradeWithPreorderDescription',
+      ),
+    ).toBeInTheDocument();
     await acceptBillingAgreement(user);
 
     await act(async () => {
@@ -1696,17 +1738,11 @@ describe('BillingOverviewTab', () => {
         }),
       );
     });
-    expect(
-      screen.getByText(
-        'module.billing.checkout.upgradeWithPreorderDescription',
-      ),
-    ).toBeInTheDocument();
     expect(await screen.findByTestId('billing-qr-qr-code')).toBeInTheDocument();
-    expect(screen.getByText(/7,600/)).toBeInTheDocument();
+    expect(screen.getByText(/8,001/)).toBeInTheDocument();
     expect(
-      screen.getByText('module.billing.checkout.prepaidOffsetLabel'),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/400/)).toBeInTheDocument();
+      screen.queryByText('module.billing.checkout.prepaidOffsetLabel'),
+    ).not.toBeInTheDocument();
   });
 
   test('disables pending-preorder upgrades when the current provider is unavailable', async () => {
@@ -1795,7 +1831,7 @@ describe('BillingOverviewTab', () => {
     ).toBeDisabled();
   });
 
-  test('shows same-plan pending preorder and keeps higher-tier upgrade available', async () => {
+  test('keeps every plan open while the same plan waits and shows the offset of an older order', async () => {
     const user = userEvent.setup();
     mockEnvState.paymentChannels = ['wechatpay'];
     mockEnvState.stripeEnabled = 'false';
@@ -1815,7 +1851,7 @@ describe('BillingOverviewTab', () => {
           status: 'active',
           billing_provider: 'wechatpay',
           current_period_start_at: '2026-04-01T00:00:00Z',
-          current_period_end_at: '2099-07-31T00:00:00Z',
+          current_period_end_at: futureIso(10),
           grace_period_end_at: null,
           cancel_at_period_end: false,
           next_product_bid: 'bill-product-plan-monthly',
@@ -1829,6 +1865,7 @@ describe('BillingOverviewTab', () => {
       isLoading: false,
       mutate: mockMutateOverview,
     });
+    // An upgrade order opened under the older rules may still carry an offset.
     mockCheckoutBillingSubscription.mockResolvedValue({
       bill_order_bid: 'order-upgrade-same-plan-pending',
       provider: 'wechatpay',
@@ -1853,10 +1890,10 @@ describe('BillingOverviewTab', () => {
     ).toHaveTextContent('module.billing.package.preorder.pending');
     expect(
       screen.getByTestId('billing-plan-card-bill-product-plan-monthly-action'),
-    ).toHaveTextContent('module.billing.package.actions.preorderScheduled');
+    ).toHaveTextContent('module.billing.package.actions.preorderRenewal');
     expect(
       screen.getByTestId('billing-plan-card-bill-product-plan-monthly-action'),
-    ).toBeDisabled();
+    ).toBeEnabled();
     expect(
       screen.getByTestId(
         'billing-plan-card-bill-product-plan-monthly-pro-action',
@@ -3220,7 +3257,7 @@ describe('BillingOverviewTab', () => {
         'module.billing.checkout.upgradeDescription',
       ],
       [
-        'an upgrade over a pending preorder',
+        'an upgrade while a plan waits',
         {
           billing_provider: 'wechatpay',
           next_product_bid: 'bill-product-plan-monthly',

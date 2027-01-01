@@ -560,7 +560,7 @@
     "expiresInLabel": "Tiempo restante",
     "expiresInValue": "Caduca en {countdown}",
     "planDescription": "Estos son los detalles de pago de tu plan de suscripción de créditos.",
-    "preorderDescription": "Pagarás este plan por adelantado y se activará al terminar el periodo actual.",
+    "preorderDescription": "Pagarás este plan por adelantado y se activará cuando terminen los planes que ya tienes.",
     "prepaidOffsetLabel": "Importe anticipado aplicado",
     "priceLabel": "Precio",
     "processing": "Procesando...",
@@ -583,7 +583,7 @@
     "topupDescription": "Vas a confirmar la compra de un paquete de créditos de pago único.",
     "unsupported": "Este método de pago no está disponible en este momento.",
     "upgradeDescription": "Esta actualización tiene efecto inmediato.",
-    "upgradeWithPreorderDescription": "El cambio a un plan superior se aplicará de inmediato. Se descontará cualquier pago anticipado de una compra ya programada."
+    "upgradeWithPreorderDescription": "El cambio a un plan superior se aplicará de inmediato. Los planes en espera empezarán cuando termine el nuevo plan."
   },
   "common": {
     "empty": "No disponible"
@@ -739,7 +739,8 @@
       "checkoutLoading": "Abriendo la página de pago...",
       "choosePlan": "Elegir el plan",
       "cycleSwitchDisabled": "Cambio de ciclo de facturación no disponible",
-      "viewMonthly": "Ver plan mensual"
+      "viewMonthly": "Ver plan mensual",
+      "waitingPlanUpgradeDisabled": "Mejora no disponible mientras haya un plan en espera"
     },
     "annualSavings": "Ahorra {amount} al año frente al pago mensual",
     "monthlyOnly": "Solo pago mensual",
@@ -861,11 +862,10 @@
       "monthlySwitchDisabled": "Facturación mensual no disponible",
       "nonMemberTooltip": "Actualmente no tienes una suscripción. No es necesario hacer nada.",
       "preorderDowngrade": "Programar cambio a un plan inferior",
-      "preorderLocked": "Compra anticipada bloqueada",
-      "preorderLockedTooltip": "Ya hay un cambio de plan programado. Por ahora solo puedes cambiar inmediatamente a un plan superior.",
       "preorderProviderUnsupportedTooltip": "La compra anticipada de planes solo está disponible con el canal de pago autogestionado actual.",
       "preorderRenewal": "Pagar la renovación por adelantado",
-      "preorderScheduled": "Compra anticipada programada",
+      "preorderUnavailableTooltip": "No se puede reservar un plan mientras esta suscripción esté programada para terminar o no esté activa.",
+      "preorderUpgrade": "Reservar mejora",
       "subscribeNow": "Suscribirse ahora",
       "upgradeNow": "Cambiar a un plan superior"
     },

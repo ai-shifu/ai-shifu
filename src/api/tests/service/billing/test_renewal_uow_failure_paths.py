@@ -127,7 +127,9 @@ def _seed_subscription(subscription_bid: str) -> BillingSubscription:
         provider_subscription_id=f"provider-{subscription_bid}",
         provider_customer_id=f"customer-{subscription_bid}",
         current_period_start_at=now - timedelta(days=29),
-        current_period_end_at=now + timedelta(days=1),
+        # The period has just ended, so the events seeded below are the
+        # events of this period end and not late events of an earlier one.
+        current_period_end_at=now - timedelta(minutes=1),
         cancel_at_period_end=0,
         next_product_bid="",
         metadata_json={},
@@ -381,7 +383,7 @@ def test_expire_notification_fires_after_commit_and_drops_on_rollback(
     monkeypatch.setattr(
         billing_renewal,
         "_load_paid_renewal_order_for_cycle",
-        lambda **_kwargs: BillingOrder.query.filter_by(
+        lambda *_args, **_kwargs: BillingOrder.query.filter_by(
             bill_order_bid="bill-uow-notify-1"
         ).one(),
     )

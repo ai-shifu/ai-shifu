@@ -287,7 +287,7 @@ def get_operator_user_grant_bootstrap(
         _assert_operator_user_grant_target_supported(user)
         catalog = build_billing_catalog(app)
         server_time = now_utc()
-        product_name_key, deferred_start_at, restriction = (
+        product_name_key, deferred_start_at, restriction, running_period_end_at = (
             _load_active_package_grant_context(
                 normalized_user_bid,
                 as_of=server_time,
@@ -301,6 +301,7 @@ def get_operator_user_grant_bootstrap(
         return AdminOperationUserGrantBootstrapDTO(
             plans=catalog.plans,
             package_deferred_start_at=deferred_start_at,
+            package_running_period_end_at=running_period_end_at,
             package_grant_restriction=restriction,
             current_subscription_product_display_name_i18n_key=product_name_key,
             notification_status="template_pending",
@@ -346,6 +347,9 @@ def grant_operator_user_package(
             effective_mode=payload.effective_mode,
             verify_preview="expected_deferred_start_at" in payload.model_fields_set,
             expected_deferred_start_at=payload.expected_deferred_start_at,
+            verify_running_period="expected_running_period_end_at"
+            in payload.model_fields_set,
+            expected_running_period_end_at=payload.expected_running_period_end_at,
         )
 
         credit_summary_map = _load_operator_user_credit_summary_map(

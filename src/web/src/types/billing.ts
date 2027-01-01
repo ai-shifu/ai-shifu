@@ -336,6 +336,8 @@ export type BillingSubscription = {
   grace_period_end_at: string | null;
   cancel_at_period_end: boolean;
   next_product_bid: string | null;
+  // Supplied by the creator overview on servers that support plan queues.
+  has_waiting_plan?: boolean;
   last_renewed_at: string | null;
   last_failed_at: string | null;
 };

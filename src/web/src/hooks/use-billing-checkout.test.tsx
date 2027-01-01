@@ -127,9 +127,11 @@ function events(name: string): Array<Record<string, unknown>> {
     .map(call => call[1]);
 }
 
-function setup() {
+function setup(options: { hasWaitingPlan?: boolean } = {}) {
   const refreshBillingData = jest.fn().mockResolvedValue(undefined);
-  const view = renderHook(() => useBillingCheckout({ refreshBillingData }));
+  const view = renderHook(() =>
+    useBillingCheckout({ refreshBillingData, ...options }),
+  );
   return { ...view, refreshBillingData };
 }
 
@@ -537,6 +539,39 @@ describe('useBillingCheckout', () => {
   });
 
   describe('a native QR checkout', () => {
+    test.each([
+      [true, 'module.billing.checkout.upgradeWithPreorderDescription'],
+      [false, 'module.billing.checkout.upgradeDescription'],
+    ])(
+      'the payment screen of an upgrade says whether a waiting plan moves (%s)',
+      async (hasWaitingPlan, description) => {
+        const { result } = setup({ hasWaitingPlan });
+        mockCheckoutSubscription.mockResolvedValue({
+          bill_order_bid: 'order-upgrade',
+          provider: 'wechatpay',
+          payment_mode: 'subscription',
+          status: 'pending',
+          payable_amount: 900,
+          currency: 'CNY',
+          expires_in_seconds: 300,
+          // Nothing is deducted: the flag does not come from the offset.
+          prepaid_offset_amount: 0,
+          payment_payload: {
+            credential: { wx_pub_qr: 'https://qr.test/wechat' },
+          },
+        });
+
+        await confirm(result, { ...WECHAT_PLAN, action: 'upgrade_immediate' });
+
+        expect(result.current.qrCheckout).toEqual(
+          expect.objectContaining({
+            billingOrderBid: 'order-upgrade',
+            description,
+          }),
+        );
+      },
+    );
+
     test('shows the QR code of the order and starts watching it', async () => {
       const { result } = setup();
       mockCheckoutSubscription.mockResolvedValue({

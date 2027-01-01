@@ -624,6 +624,10 @@ raw rejection.
   still recoverable.
 - Population: authenticated teachers eligible for billing. Disabled,
   validation-only, and coming-soon controls are excluded.
+  An orderless scheduled plan change does not block a Stripe upgrade.
+  Eligible upgrades use the existing checkout attempt and outcome events.
+  A Stripe upgrade blocked by a waiting order emits no attempt. Queue state
+  and scheduled plan identifiers are not added to the payload.
 - Deduplication: existing checkout in-flight guards prevent concurrent duplicate
   requests. Return-page status is deduped per billing order and rendered state;
   each mounted return flow invokes at most one terminal result for an order.

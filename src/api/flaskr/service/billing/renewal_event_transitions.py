@@ -251,10 +251,13 @@ def upsert_subscription_renewal_event(
     *,
     event_type: int,
     scheduled_at: datetime,
+    manual_grant: bool = False,
 ) -> None:
     """Create or update subscription renewal event."""
     normalized_scheduled_at = _normalize_mysql_datetime(scheduled_at)
     payload = build_subscription_renewal_event_payload(subscription)
+    if manual_grant:
+        payload["manual_grant"] = True
     event = _load_subscription_renewal_event(
         subscription.subscription_bid,
         event_type=event_type,

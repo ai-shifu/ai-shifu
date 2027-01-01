@@ -1,4 +1,7 @@
-import { resolveFirstAvailableBillingProvider } from '@/lib/billing';
+import {
+  hasQueuedBillingPlan,
+  resolveFirstAvailableBillingProvider,
+} from '@/lib/billing';
 import { buildBillingPlanCheckoutKey } from '@/lib/billing-checkout';
 import type {
   BillingPlan,
@@ -9,11 +12,8 @@ import type {
 } from '@/types/billing';
 
 // What the action button of one plan column says and does. The two pricing
-// surfaces have their own rules: the domestic one preorders and upgrades with
-// several providers, the global one only upgrades through Stripe.
-
-const SAME_PLAN_RENEWAL_LIMIT_TOLERANCE_MS = 24 * 60 * 60 * 1000;
-const DAY_MS = 24 * 60 * 60 * 1000;
+// surfaces have their own rules: the domestic one stacks plans and upgrades
+// with several providers, the global one only upgrades through Stripe.
 
 export type BillingPlanActionTone = 'primary' | 'current' | 'muted';
 
@@ -26,6 +26,8 @@ export type BillingPlanActionContext = {
   stripeAvailable: boolean;
   alipayAvailable: boolean;
   wechatpayAvailable: boolean;
+  // Milliseconds since the epoch. Defaults to the current time.
+  now?: number;
 };
 
 export type BillingPlanAction = {
@@ -62,12 +64,6 @@ function isProviderAvailable(
   return false;
 }
 
-function isSelfManagedPreorderProvider(
-  provider: BillingProvider | null | undefined,
-): provider is BillingProvider {
-  return provider === 'alipay' || provider === 'wechatpay';
-}
-
 // Ping++ is retired: its subscriptions renew, preorder and upgrade with an
 // available native provider, never Stripe. Other providers are kept.
 function resolveSubscriptionCheckoutProvider(
@@ -80,76 +76,85 @@ function resolveSubscriptionCheckoutProvider(
   return null;
 }
 
-function resolveImmediateUpgradeProvider(
-  currentProvider: BillingProvider | null,
-  fallbackProvider: BillingProvider | null,
-  options: {
-    isTrialCurrentPlan: boolean;
-    hasPendingPreorder: boolean;
-  },
+function resolveNativeProvider(
+  context: BillingPlanActionContext,
 ): BillingProvider | null {
-  if (options.isTrialCurrentPlan) return fallbackProvider;
-  if (currentProvider === 'manual' && !options.hasPendingPreorder) {
-    return fallbackProvider;
-  }
-  return currentProvider;
-}
-
-function endOfLocalDay(value: Date): Date {
-  const end = new Date(value.getTime());
-  end.setHours(23, 59, 59, 0);
-  return end;
-}
-
-function calculateSelfManagedCycleEndFromNow(
-  plan: BillingPlan,
-  now: Date,
-): Date | null {
-  const intervalCount = Math.max(plan.billing_interval_count || 0, 0);
-  if (intervalCount <= 0) return null;
-
-  if (plan.billing_interval === 'day') {
-    return endOfLocalDay(
-      new Date(now.getTime() + (intervalCount - 1) * DAY_MS),
-    );
-  }
-
-  if (plan.billing_interval === 'month') {
-    return endOfLocalDay(
-      new Date(now.getTime() + (30 * intervalCount - 1) * DAY_MS),
-    );
-  }
-
-  if (plan.billing_interval === 'year') {
-    const end = new Date(now.getTime());
-    end.setFullYear(end.getFullYear() + intervalCount);
-    return endOfLocalDay(end);
-  }
-
+  if (context.alipayAvailable) return 'alipay';
+  if (context.wechatpayAvailable) return 'wechatpay';
   return null;
 }
 
-// A self-managed subscription can hold one prepaid cycle beyond the running
-// one. The renewal is closed once the paid period already reaches further
-// than a cycle bought now would.
-function isSamePlanRenewalLimitReached(
-  currentSubscription: BillingSubscription | null,
+// A plan the platform handed out has no payment provider of its own: a plan
+// stacked behind it is paid with an available native provider.
+function resolveStackedPlanProvider(
+  currentProvider: BillingProvider | null,
+  context: BillingPlanActionContext,
+): BillingProvider | null {
+  if (currentProvider === 'alipay' || currentProvider === 'wechatpay') {
+    return currentProvider;
+  }
+  if (currentProvider !== 'manual') return null;
+  return resolveNativeProvider(context);
+}
+
+// Self-managed cycles end with the last second of a day in UTC+8, which has
+// no daylight saving time.
+const SELF_MANAGED_CYCLE_UTC_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+// Where one full cycle of the plan ends when it is counted from today. This
+// mirrors the upgrade check of the checkout API, which has the final say.
+function resolveFullCycleEndMs(
   plan: BillingPlan,
-  now: Date,
+  nowMs: number,
+): number | null {
+  const count = Math.trunc(Number(plan.billing_interval_count) || 0);
+  if (count <= 0) return null;
+  const local = new Date(nowMs + SELF_MANAGED_CYCLE_UTC_OFFSET_MS);
+  if (plan.billing_interval === 'day') {
+    local.setUTCDate(local.getUTCDate() + count);
+  } else if (plan.billing_interval === 'month') {
+    local.setUTCDate(local.getUTCDate() + 30 * count);
+  } else if (plan.billing_interval === 'year') {
+    // February 29 lands on March 1 in a year without it, as on the server.
+    local.setUTCFullYear(local.getUTCFullYear() + count);
+  } else {
+    return null;
+  }
+  local.setUTCHours(23, 59, 59, 0);
+  return local.getTime() - SELF_MANAGED_CYCLE_UTC_OFFSET_MS;
+}
+
+// A higher tier that would end before the running period cannot start now:
+// it would run for the rest of a longer plan at the price of a shorter one.
+function endsBeforeRunningPeriod(
+  plan: BillingPlan,
+  context: BillingPlanActionContext,
 ): boolean {
-  const currentPeriodEndAt = currentSubscription?.current_period_end_at;
-  if (!currentPeriodEndAt) return false;
-
-  const currentPeriodEnd = new Date(currentPeriodEndAt);
-  if (Number.isNaN(currentPeriodEnd.getTime())) return false;
-
-  const maxSinglePrepaidEnd = calculateSelfManagedCycleEndFromNow(plan, now);
-  if (!maxSinglePrepaidEnd) return false;
-
+  const periodEndAt = context.currentSubscription?.current_period_end_at;
+  const periodEndMs = periodEndAt ? Date.parse(periodEndAt) : Number.NaN;
+  const fullCycleEndMs = resolveFullCycleEndMs(plan, context.now ?? Date.now());
   return (
-    currentPeriodEnd.getTime() - maxSinglePrepaidEnd.getTime() >
-    SAME_PLAN_RENEWAL_LIMIT_TOLERANCE_MS
+    Number.isFinite(periodEndMs) &&
+    fullCycleEndMs !== null &&
+    fullCycleEndMs < periodEndMs
   );
+}
+
+// A trial or a plan the platform handed out is replaced through the first
+// available provider. Stripe would take over the cycle and strand the plans
+// that wait behind the running one, so with a waiting plan only a native
+// provider replaces it.
+function resolveImmediateUpgradeProvider(
+  currentProvider: BillingProvider | null,
+  fallbackProvider: BillingProvider | null,
+  isTrialCurrentPlan: boolean,
+  hasWaitingPlan: boolean,
+  context: BillingPlanActionContext,
+): BillingProvider | null {
+  if (!isTrialCurrentPlan && currentProvider !== 'manual') {
+    return currentProvider;
+  }
+  return hasWaitingPlan ? resolveNativeProvider(context) : fallbackProvider;
 }
 
 function checkoutPlanAction(
@@ -182,7 +187,6 @@ function closedPlanAction(
 export function resolveBillingPlanAction(
   plan: BillingPlan,
   context: BillingPlanActionContext,
-  now: Date = new Date(),
 ): BillingPlanAction {
   const {
     orderedPlans,
@@ -216,80 +220,72 @@ export function resolveBillingPlanAction(
     currentSubscription?.billing_provider || null,
     context,
   );
-  const pendingPreorderProductBid =
-    currentSubscription?.next_product_bid || null;
-  const hasPendingPreorder = Boolean(pendingPreorderProductBid);
 
-  const upgradeAction = (): BillingPlanAction => {
+  // A higher tier starts now, on top of the running plan, unless it would
+  // end before the running period does. That one, and the same or a lower
+  // tier, is stacked behind every plan already held. Plans that wait never
+  // lock either choice.
+  let preorderLabelKey = isCurrentPlan
+    ? 'module.billing.package.actions.preorderRenewal'
+    : 'module.billing.package.actions.preorderDowngrade';
+  if (!isSameOrLowerTier) {
     const upgradeProvider = resolveImmediateUpgradeProvider(
       currentProvider,
       firstAvailableProvider,
-      { isTrialCurrentPlan, hasPendingPreorder },
+      isTrialCurrentPlan,
+      hasQueuedBillingPlan(currentSubscription),
+      context,
     );
-    return checkoutPlanAction(
-      plan,
-      'module.billing.package.actions.upgradeNow',
-      isProviderAvailable(upgradeProvider, context) ? upgradeProvider : null,
-      'upgrade_immediate',
-    );
-  };
-
-  if (hasPendingPreorder) {
-    if (pendingPreorderProductBid === plan.product_bid) {
-      return closedPlanAction(
-        'module.billing.package.actions.preorderScheduled',
-        'muted',
-        'module.billing.package.actions.preorderLockedTooltip',
+    // Stripe and a running trial are not held to the length of the period.
+    const mustBeStacked =
+      !isTrialCurrentPlan &&
+      upgradeProvider !== 'stripe' &&
+      endsBeforeRunningPeriod(plan, context);
+    if (!mustBeStacked) {
+      return checkoutPlanAction(
+        plan,
+        'module.billing.package.actions.upgradeNow',
+        isProviderAvailable(upgradeProvider, context) ? upgradeProvider : null,
+        'upgrade_immediate',
       );
     }
-    if (!isSameOrLowerTier) {
-      return upgradeAction();
-    }
-    return isCurrentPlan
-      ? closedPlanAction(
-          'module.billing.package.actions.currentSubscription',
-          'current',
-        )
-      : closedPlanAction(
-          'module.billing.package.actions.preorderLocked',
-          'muted',
-          'module.billing.package.actions.preorderLockedTooltip',
-        );
+    preorderLabelKey = 'module.billing.package.actions.preorderUpgrade';
   }
 
-  if (!isSameOrLowerTier) {
-    return upgradeAction();
+  const stackedPlanProvider = resolveStackedPlanProvider(
+    currentProvider,
+    context,
+  );
+  // A waiting plan is paid in the currency of the running plan. The checkout
+  // API refuses another currency with the same message as another provider.
+  const isOtherCurrency =
+    currentPlan !== null && currentPlan.currency !== plan.currency;
+  if (!isProviderAvailable(stackedPlanProvider, context) || isOtherCurrency) {
+    return closedPlanAction(
+      preorderLabelKey,
+      'muted',
+      'module.billing.package.actions.preorderProviderUnsupportedTooltip',
+    );
   }
-
+  // A subscription that ends with its period, or is not active, takes no
+  // plan behind it: that plan would never start. The checkout API refuses
+  // it, so the button is closed here.
   if (
-    isCurrentPlan &&
-    isSamePlanRenewalLimitReached(currentSubscription, plan, now)
+    currentSubscription &&
+    (currentSubscription.cancel_at_period_end ||
+      currentSubscription.status !== 'active')
   ) {
     return closedPlanAction(
-      'module.billing.package.actions.preorderScheduled',
-      'muted',
-      'module.billing.package.actions.preorderLockedTooltip',
-    );
-  }
-
-  const preorderLabelKey = isCurrentPlan
-    ? 'module.billing.package.actions.preorderRenewal'
-    : 'module.billing.package.actions.preorderDowngrade';
-  if (
-    isSelfManagedPreorderProvider(currentProvider) &&
-    isProviderAvailable(currentProvider, context)
-  ) {
-    return checkoutPlanAction(
-      plan,
       preorderLabelKey,
-      currentProvider,
-      'preorder',
+      'muted',
+      'module.billing.package.actions.preorderUnavailableTooltip',
     );
   }
-  return closedPlanAction(
+  return checkoutPlanAction(
+    plan,
     preorderLabelKey,
-    'muted',
-    'module.billing.package.actions.preorderProviderUnsupportedTooltip',
+    stackedPlanProvider,
+    'preorder',
   );
 }
 
@@ -305,6 +301,9 @@ export type GlobalBillingPlanActionInput = {
     // Negative for a subscription that is not on the global price list.
     tierRank: number;
     billingInterval?: BillingPlanInterval;
+    billingProvider?: BillingProvider | null;
+    // A plan waits behind the running one.
+    hasWaitingPlan?: boolean;
   } | null;
 };
 
@@ -375,6 +374,20 @@ export function resolveGlobalBillingPlanAction({
     return {
       kind: 'view_monthly',
       labelKey: 'module.billing.globalPricing.actions.viewMonthly',
+    };
+  }
+
+  // The global price list sells through Stripe, which would take over the
+  // cycle of a subscription the platform manages and strand the plans that
+  // wait behind it. The checkout API refuses that upgrade.
+  if (
+    activeSubscription?.hasWaitingPlan &&
+    activeSubscription.billingProvider !== 'stripe'
+  ) {
+    return {
+      kind: 'unavailable',
+      labelKey:
+        'module.billing.globalPricing.actions.waitingPlanUpgradeDisabled',
     };
   }
 

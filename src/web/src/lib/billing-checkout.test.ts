@@ -116,14 +116,14 @@ describe('resolveCheckoutDescriptionKey', () => {
     ['a preorder', 'preorder', true, 'preorderDescription'],
     ['an upgrade', 'upgrade_immediate', false, 'upgradeDescription'],
     [
-      'an upgrade over a prepaid cycle',
+      'an upgrade while a plan waits',
       'upgrade_immediate',
       true,
       'upgradeWithPreorderDescription',
     ],
-  ])('%s (prepaid offset: %s)', (_name, action, hasPrepaidOffset, key) => {
+  ])('%s (plan waiting: %s)', (_name, action, hasWaitingPlan, key) => {
     expect(
-      resolveCheckoutDescriptionKey(planTarget(action), hasPrepaidOffset),
+      resolveCheckoutDescriptionKey(planTarget(action), hasWaitingPlan),
     ).toBe(`module.billing.checkout.${key}`);
   });
 

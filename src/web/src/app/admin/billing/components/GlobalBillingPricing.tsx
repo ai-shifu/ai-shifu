@@ -31,6 +31,7 @@ import {
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
   hasBillingProductDiscountCampaign,
+  hasQueuedBillingPlan,
   isBillingSubscriptionActive,
   resolveBillingProductPayableAmount,
   shortenBillingIntervalLabel,
@@ -551,6 +552,8 @@ function PlanColumn({
       ? {
           tierRank: resolvePlanTierRank(activeSubscription.product_code),
           billingInterval: activeSubscriptionProduct?.billing_interval,
+          billingProvider: activeSubscription.billing_provider,
+          hasWaitingPlan: hasQueuedBillingPlan(activeSubscription),
         }
       : null,
   });

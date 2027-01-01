@@ -560,7 +560,7 @@
     "expiresInLabel": "剩余有效期",
     "expiresInValue": "{countdown} 后失效",
     "planDescription": "以下是积分订阅套餐的支付环节。",
-    "preorderDescription": "该套餐将现在预付，并在当前周期结束后生效。",
+    "preorderDescription": "该套餐将现在预付，并在已有套餐到期后生效。",
     "prepaidOffsetLabel": "预购抵扣",
     "priceLabel": "价格",
     "processing": "处理中...",
@@ -583,7 +583,7 @@
     "topupDescription": "你将进入一次性积分包购买的支付确认流程。",
     "unsupported": "当前支付方式暂不可用。",
     "upgradeDescription": "本次升级会立即生效。",
-    "upgradeWithPreorderDescription": "本次升级会立即生效，已存在的预购付款将作为抵扣。"
+    "upgradeWithPreorderDescription": "本次升级会立即生效，待生效的套餐将顺延到新套餐到期后开始。"
   },
   "common": {
     "empty": "暂无"
@@ -739,7 +739,8 @@
       "checkoutLoading": "正在打开支付...",
       "choosePlan": "选择套餐",
       "cycleSwitchDisabled": "暂不支持切换周期",
-      "viewMonthly": "查看月付套餐"
+      "viewMonthly": "查看月付套餐",
+      "waitingPlanUpgradeDisabled": "有套餐待生效，暂不支持升级"
     },
     "annualSavings": "较月付每年节省 {amount}",
     "monthlyOnly": "仅支持月付",
@@ -861,11 +862,10 @@
       "monthlySwitchDisabled": "暂不支持切换月付",
       "nonMemberTooltip": "当前为非会员状态，无需操作",
       "preorderDowngrade": "预购降级",
-      "preorderLocked": "预购锁定",
-      "preorderLockedTooltip": "已有套餐预购待生效，当前仅支持立即升级。",
       "preorderProviderUnsupportedTooltip": "套餐预购仅支持当前自管理支付通道。",
       "preorderRenewal": "预付续费",
-      "preorderScheduled": "已预购",
+      "preorderUnavailableTooltip": "当前订阅已安排到期结束或未处于生效状态，暂不支持预购套餐。",
+      "preorderUpgrade": "预购升级",
       "subscribeNow": "立即订阅",
       "upgradeNow": "立即升级"
     },

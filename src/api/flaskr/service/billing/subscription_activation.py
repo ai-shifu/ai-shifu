@@ -35,7 +35,16 @@ from .models import (
     CreditWalletBucket,
 )
 from .payment_policy import STRIPE_PROVIDER, is_manual_payment_provider
-from .preorders import PREORDER_STATE_PENDING_EFFECTIVE
+from .plan_queue import (
+    names_another_waiting_plan,
+    rechain_queued_plan_orders,
+    waits_behind_another_plan,
+)
+from .preorders import (
+    PREORDER_STATE_PENDING_EFFECTIVE,
+    discard_deferred_plan_change,
+    orderless_plan_change,
+)
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
 )
@@ -68,6 +77,7 @@ from .reserved_renewal_activation import (
 from .subscriptions import (
     calculate_subscription_cycle_end,
     is_deferred_compensation_bonus_renewal,
+    is_self_managed_billing_provider,
     sync_subscription_lifecycle_events,
 )
 from .wallets import (
@@ -299,10 +309,25 @@ def activate_subscription_for_paid_order(
             effective_from=effective_from,
         )
     ):
-        if _is_preorder_order(order):
+        # The plan that already waits stays the next one; placing the queue
+        # names its head once this order has joined it.
+        if _is_preorder_order(order) and not names_another_waiting_plan(
+            subscription, order
+        ):
             _mark_subscription_preorder_pending(subscription, order)
         sync_subscription_lifecycle_events(app, subscription)
         db.session.add(subscription)
+        return False
+
+    if (
+        order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
+        and not force
+        and is_self_managed_billing_provider(subscription.billing_provider)
+        and waits_behind_another_plan(subscription, order)
+    ):
+        # Plans start in the order they wait. When the period-end worker is
+        # late, the stored start of a later plan can already have passed;
+        # settling that plan again must not start it before the head.
         return False
 
     # A replay of an older paid order must not replace a newer effective cycle.
@@ -325,6 +350,19 @@ def activate_subscription_for_paid_order(
                     expire_credit_bucket_balance_for_transition
                 ),
             )
+        self_managed = is_self_managed_billing_provider(subscription.billing_provider)
+        following_product = ""
+        if self_managed and order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL:
+            # A replay or a late payment can bypass the queue. A scheduled
+            # change still belongs to the boundary after the paid cycle.
+            following_product = orderless_plan_change(subscription)
+        else:
+            # Starting a new plan supersedes the old scheduled change even
+            # when a waiting order currently occupies the next-plan slot.
+            discard_deferred_plan_change(subscription)
+        if self_managed:
+            # The paid order decides the current product.
+            subscription.next_product_bid = ""
         _apply_paid_subscription_cycle_state(
             subscription,
             creator_bid=order.creator_bid,
@@ -385,6 +423,8 @@ def activate_subscription_for_paid_order(
             _mark_preorder_effective_applied(order)
             _clear_subscription_preorder_metadata(subscription)
             db.session.add(order)
+        if following_product:
+            subscription.next_product_bid = following_product
     else:
         subscription.current_period_start_at = (
             subscription.current_period_start_at or effective_from
@@ -394,6 +434,9 @@ def activate_subscription_for_paid_order(
         )
 
     subscription.updated_at = now_utc()
+    # The running period changed: move the plans that wait behind it and name
+    # the next one before the boundary events are scheduled.
+    rechain_queued_plan_orders(app, subscription, sync_events=False)
     sync_subscription_lifecycle_events(app, subscription)
     db.session.add(subscription)
     return True

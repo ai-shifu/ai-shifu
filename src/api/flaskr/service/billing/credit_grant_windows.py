@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from .consts import (
+    BILLING_ORDER_TYPE_SUBSCRIPTION_START,
+    BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+)
 from .cycle_transitions import (
     resolve_order_effective_from as _resolve_order_effective_from,
 )
@@ -12,6 +16,7 @@ from .cycles import calculate_billing_cycle_end as _calc_provider_cycle_end
 from .cycles import (
     calculate_self_managed_billing_cycle_end as _calc_self_managed_cycle_end,
 )
+from .plan_placement import keep_running_period_end
 from .queries import (
     load_primary_active_subscription as _load_primary_active_subscription,
 )
@@ -40,6 +45,48 @@ def resolve_credit_bucket_effective_to(
     effective_from: datetime,
 ) -> datetime | None:
     """Return when the credits granted by an order expire, or None when they do not."""
+    return _keep_running_period_end(
+        order=order,
+        effective_from=effective_from,
+        effective_to=_resolve_own_effective_to(
+            order=order,
+            product=product,
+            effective_from=effective_from,
+        ),
+    )
+
+
+def _keep_running_period_end(
+    *,
+    order: BillingOrder,
+    effective_from: datetime,
+    effective_to: datetime | None,
+) -> datetime | None:
+    """Apply the extend-only rule to an order that starts a plan now."""
+    if (
+        effective_to is None
+        or not order.subscription_bid
+        or order.order_type
+        not in (
+            BILLING_ORDER_TYPE_SUBSCRIPTION_START,
+            BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+        )
+        or not _is_self_managed_billing_order(order)
+    ):
+        return effective_to
+    return keep_running_period_end(
+        _load_subscription_by_bid(order.subscription_bid),
+        effective_from=effective_from,
+        effective_to=effective_to,
+    )
+
+
+def _resolve_own_effective_to(
+    *,
+    order: BillingOrder,
+    product: BillingProduct,
+    effective_from: datetime,
+) -> datetime | None:
     return _resolve_order_effective_to(
         order=order,
         product=product,

@@ -614,6 +614,47 @@ describe('UserCreditGrantDialog', () => {
     return { onGranted, rerender };
   };
 
+  test.each(['immediate', 'after_current'])(
+    'submits the relevant preview for %s when a plan is waiting',
+    async timing => {
+      const runningEnd = '2027-01-02T15:59:59Z';
+      mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+        ...packageBootstrap,
+        package_running_period_end_at: runningEnd,
+      });
+      render(
+        <UserCreditGrantDialog
+          open
+          user={baseUser}
+          onOpenChange={jest.fn()}
+          onGranted={jest.fn()}
+        />,
+      );
+      await selectPackage();
+      if (timing === 'immediate') {
+        fireEvent.click(screen.getByRole('button', { name: immediate }));
+      }
+      confirmGrant();
+      submitGrant();
+      await waitFor(() =>
+        expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledTimes(1),
+      );
+      const request = mockGrantAdminOperationUserPackage.mock.calls[0][0];
+      expect(request.expected_deferred_start_at).toBe(deferredStart);
+      if (timing === 'immediate') {
+        expect(request.expected_running_period_end_at).toBe(runningEnd);
+      } else {
+        expect(request).not.toHaveProperty('expected_running_period_end_at');
+      }
+      expect(mockTrackEvent.mock.calls).toEqual([
+        [
+          'operator_package_grant_result',
+          { timing, has_active_plan: true, result: 'success' },
+        ],
+      ]);
+    },
+  );
+
   test('requires an explicit immediate choice for an active plan that cannot be preordered', async () => {
     mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
       ...packageBootstrap,
@@ -660,17 +701,67 @@ describe('UserCreditGrantDialog', () => {
   });
 
   test.each([
+    // One month from the grant ends on 2026-02-08, before the running period.
+    ['keeps', '2027-02-01T15:59:59Z', '2027-02-01T15:59:59Z'],
+    // The running period ends first, so the new plan sets the end.
+    ['outlasts', '2026-01-20T15:59:59Z', '2026-02-08T15:59:59Z'],
+    // An older server sends no running period: the plan's own end is shown.
+    ['has no', undefined, '2026-02-08T15:59:59Z'],
+  ])(
+    'a plan granted immediately %s the running period end in its expiry preview',
+    async (_name, runningPeriodEnd, expectedExpiry) => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-01-10T12:00:00Z'));
+      try {
+        mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+          ...packageBootstrap,
+          package_running_period_end_at: runningPeriodEnd,
+        });
+        render(
+          <UserCreditGrantDialog
+            open
+            user={baseUser}
+            onOpenChange={jest.fn()}
+            onGranted={jest.fn()}
+          />,
+        );
+        await act(async () => {});
+        await selectPackage();
+        fireEvent.click(screen.getByRole('button', { name: immediate }));
+        confirmGrant();
+
+        expect(
+          screen.getAllByText(formatOperatorUtcDateTime(expectedExpiry)).length,
+        ).toBeGreaterThan(0);
+        for (const other of ['2027-02-01T15:59:59Z', '2026-02-08T15:59:59Z']) {
+          if (other !== expectedExpiry) {
+            expect(
+              screen.queryByText(formatOperatorUtcDateTime(other)),
+            ).not.toBeInTheDocument();
+          }
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  test.each([
     [
       'provider_managed',
       'server.billing.adminPlanGrantProviderManagedConflict',
     ],
-    ['preorder_pending', 'server.billing.subscriptionPreorderAlreadyExists'],
     ['renewal_pending', 'server.billing.manualPlanGrantRenewalConflict'],
-  ])(
-    'prevents both timing choices for %s subscriptions',
+  ] as const)(
+    'blocks a package grant before confirmation for %s',
     async (restriction, message) => {
       mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
         ...packageBootstrap,
+        ...(restriction === 'renewal_pending'
+          ? {
+              package_deferred_start_at: null,
+              package_running_period_end_at: null,
+            }
+          : {}),
         package_grant_restriction: restriction,
       });
       render(

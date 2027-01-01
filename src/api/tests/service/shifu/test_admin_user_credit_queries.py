@@ -224,7 +224,7 @@ def test_subscription_without_product_retains_end_date_but_has_no_display_name(
     db.session.flush()
     assert credit_service._load_active_package_grant_context(
         creator_bid, as_of=now
-    ) == ("", ends, "provider_managed")
+    ) == ("", ends, "provider_managed", ends)
     assert credit_service._load_operator_user_credit_summary_map([creator_bid])[
         creator_bid
     ] == {
