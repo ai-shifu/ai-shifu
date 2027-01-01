@@ -8,7 +8,7 @@ from flask import request
 from flaskr.api.dictation import get_dictation_model
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
-from flaskr.dao import release_session_classified
+from flaskr.dao import db, invalidate_session
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
@@ -166,8 +166,13 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
                 else BILL_USAGE_SCENE_PROD
             ),
         )
-        # Only scalar context and the resolved model are needed while ASR runs.
-        release_session_classified(source="lesson dictation")
+        # A failed release must stop the request before quota or provider I/O.
+        try:
+            db.session.remove()
+        except Exception:
+            invalidate_session(source="lesson dictation")
+            app.logger.warning("Could not release database session before dictation")
+            raise_error("server.common.operationFailed")
         return make_common_response(
             {"text": transcribe_recording(app, context, files[0], model)}
         )

@@ -15,7 +15,7 @@ from pathlib import Path
 from threading import Event, Thread, get_ident
 from time import monotonic, sleep
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
+from unittest.mock import DEFAULT, Mock
 from uuid import uuid4
 
 import httpx
@@ -35,7 +35,7 @@ from flaskr.service.billing.settlement import settle_bill_usage
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.config import config_overrides
 from flaskr.service.dashboard.funcs import build_dashboard_course_detail
-from flaskr.service.learn import dictation
+from flaskr.service.learn import dictation, dictation_routes
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
 from flaskr.service.learn.models import LearnGeneratedElement
@@ -53,6 +53,7 @@ from flaskr.service.user.utils import generate_token
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy import event
+from sqlalchemy.exc import OperationalError
 from werkzeug.serving import make_server
 
 from tests.common.fixtures.model_factories import (
@@ -273,6 +274,33 @@ def test_dictation_releases_request_connection_before_provider_dispatch(
     assert borrowed > 0
     assert returned == borrowed
     assert _usage_rows(lesson, 1)[0].model == "selected"
+
+
+def test_failed_session_release_stops_dictation_before_quota_and_dispatch(
+    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A failed database release must not start a paid call or poison the next upload."""
+    failure = OperationalError("ROLLBACK", None, RuntimeError("release failed"))
+
+    def fail_on_release(app: Flask) -> adapters.ResolvedDictationModel | None:
+        # Target the authorized request session, leaving auth and teardown intact.
+        session = db.session()
+        close = Mock(wraps=session.close, side_effect=[failure, DEFAULT])
+        patch.setattr(session, "close", close)
+        return adapters.get_dictation_model(app)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dictation_routes, "get_dictation_model", fail_on_release)
+        response = lesson.upload()
+    lesson.redis.eval.assert_not_called()
+    lesson.provider.assert_not_called()
+    assert response.get_json()["code"] == ERROR_CODE["server.common.unknownError"]
+    assert _usage_rows(lesson, 0) == []
+
+    assert lesson.upload().get_json()["data"] == {"text": "Editable text."}
+    lesson.redis.eval.assert_called_once()
+    lesson.provider.assert_called_once()
+    assert len(_usage_rows(lesson, 1)) == 1
 
 
 def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(
