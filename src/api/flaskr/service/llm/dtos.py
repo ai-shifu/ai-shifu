@@ -1,8 +1,9 @@
 """DTOs for LLM model catalog routes."""
 
+from copy import deepcopy
 from typing import Literal
 
-from flaskr.common.swagger import register_schema_to_swagger
+from flaskr.common.swagger import register_schema_to_swagger, swagger_config
 from pydantic import BaseModel, Field
 
 
@@ -51,3 +52,9 @@ class AskModelOptionDTO(BaseModel):
     def __json__(self) -> dict[str, object]:
         """Return this Ask model option as a JSON-ready mapping."""
         return self.model_dump()
+
+
+# Generated clients of `/api/llm/follow-up-model-list` still resolve this name.
+swagger_config["components"]["schemas"]["FollowUpModelOptionDTO"] = deepcopy(
+    swagger_config["components"]["schemas"][AskModelOptionDTO.__name__]
+)
