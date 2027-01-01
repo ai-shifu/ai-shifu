@@ -79,14 +79,6 @@ Each admitted attempt counts against both limits in the current UTC hour,
 including silence or failure. The service allows 30 seconds and does not
 retry. Dictation creates no billing or provider usage records.
 
-For an optional paid smoke test, configure the model on an isolated deployment.
-Use HTTPS for remote deployments. The script accepts HTTP only on
-`localhost`, `127.0.0.1` and `[::1]`.
-Use a test learner in a course that allows written follow-ups. Install
-`espeak-ng` and `ffmpeg`, set `DICTATION_SMOKE_LEARNER_TOKEN`, and run
-from `src/api`.
-
-```bash
-python scripts/smoke_dictation.py --live --origin https://dictation-test.example.com \
-  --course TEST_COURSE_ID --lesson TEST_LESSON_ID --anchor TEST_ELEMENT_ID
-```
+To check a deployment, dictate a short phrase using a test learner. Verify
+the draft can be edited or cancelled without creating a lesson message.
+Submitting should send the edited text once. This check can incur a provider charge.

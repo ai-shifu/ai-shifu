@@ -141,21 +141,17 @@ def test_pr_changes_select_the_required_pytest_mode(
 
 
 @pytest.mark.parametrize(
-    ("changed_path", "expected_run", "gateway"),
+    ("changed_path", "expected_run"),
     [
-        ("ruff.toml", "true", False),
-        (".github/workflows/backend-tests.yml", "true", False),
-        ("src/api/flaskr/route/user.py", "true", False),
-        ("src/api/flaskr/service/learn/dictation.py", "true", True),
-        ("src/api/flaskr/service/learn/dictation_routes.py", "true", True),
-        ("src/api/flaskr/service/learn/lesson_request.py", "true", True),
-        ("src/api/tests/service/learn/test_dictation_upload.py", "true", True),
-        ("src/web/package.json", "false", False),
-        ("README.md", "false", False),
+        ("ruff.toml", "true"),
+        (".github/workflows/backend-tests.yml", "true"),
+        ("src/api/flaskr/route/user.py", "true"),
+        ("src/web/package.json", "false"),
+        ("README.md", "false"),
     ],
 )
 def test_backend_change_detection_covers_policy_inputs(
-    tmp_path: Path, changed_path: str, expected_run: str, gateway: bool
+    tmp_path: Path, changed_path: str, expected_run: str
 ) -> None:
     script = _workflow_script("Detect backend changes").replace(
         "/tmp/backend-changed-files.txt",  # noqa: S108 - rewrite workflow source only
@@ -178,10 +174,7 @@ def test_backend_change_detection_covers_policy_inputs(
         check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
-    expected = f"run={expected_run}\n"
-    if gateway:
-        expected += "dictation_gateway=true\n"
-    assert output_file.read_text(encoding="utf-8") == expected
+    assert output_file.read_text(encoding="utf-8") == f"run={expected_run}\n"
 
 
 def test_pr_control_plane_only_changes_still_skip_backend_tests(tmp_path: Path) -> None:

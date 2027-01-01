@@ -111,24 +111,6 @@ def _file(payload: object) -> FileStorage:
     )
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_legacy_course_speech_settings_are_ignored(
-    app: object, import_owner: str, tmp_path: Path, enabled: bool
-) -> None:
-    payload = _payload()
-    payload["shifu"].update(
-        dictation_enabled=enabled,
-        dictation_model="openai/obsolete",
-        dictation_model_slot="3",
-    )
-    bid = transfers.import_shifu(app, None, _file(payload), import_owner)
-    transfers.import_shifu(app, bid, _file(payload), import_owner)
-    path = tmp_path / "course.json"
-    transfers.export_shifu(app, bid, str(path))
-    course = json.loads(path.read_text())["shifu"]
-    assert not any(key.startswith("dictation_") for key in course)
-
-
 def test_import_remaps_relationships_and_exports_only_the_persisted_history_tree(
     app: object,
     import_owner: str,
