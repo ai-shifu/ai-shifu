@@ -259,13 +259,22 @@ its origin:
   reverse the order the plans were bought in. The period-end event still
   starts the head, and the next event the plan behind it.
 - 2026-12-31: a plan that is first paid after the cycle of every waiting
-  plan is over still starts on the cycle it was quoted, ahead of those
-  plans. This needs a period-end worker more than a cycle late and a
-  checkout opened before the period end. Queueing the payment behind plans
-  whose cycles are over would leave a creator who just paid without service
-  until the worker returns; starting it moves the waiting plans behind the
-  new period with a whole cycle and their reserved credits, so nothing is
-  lost and only the order changes. Settling a payment again stays a no-op.
+  plan is over starts on the cycle it was quoted, ahead of those plans. No
+  branch handles this case. It follows from two ordinary rules: a paid
+  order whose cycle has begun starts, and a plan waits only behind
+  something that has not ended. It needs a period-end worker more than a
+  cycle late and a checkout opened before the period end. The waiting plans
+  move behind the new period with a whole cycle and their reserved credits.
+  Settling a payment again stays a no-op.
+- 2027-01-01: making that payment wait behind the plans bought before it
+  was measured with a temporary test and rejected. It would need new
+  handling, and it is worse for the creator. The payment gives no service
+  until the worker returns. The worker then books each waiting plan on its
+  stored cycle: the cycle of the plan bought first is over, so its credits
+  become available and expire as the worker catches up, unused. As it
+  stands that plan keeps a whole later cycle. A late worker books a single
+  waiting plan the same way when no payment arrives; that is how lifecycle
+  events were applied before this plan and it is left as it is.
 - 2026-12-31: a reward does not clamp its start to now. Its caller passes
   only a subscription whose period has not ended, so the queue tail is in
   the future; a creator whose subscription ended is handled as having none

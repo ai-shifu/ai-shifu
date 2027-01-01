@@ -59,12 +59,17 @@ The plan starts when everything the creator already holds has ended.
   queue tail before its credits are reserved, so it never replaces the plan
   that is running. A preorder paid under older rules that the subscription
   names as its next plan keeps the head of the queue even when its credits
-  are issued after a newer plan reserved its own. Plans start in the order
-  they wait: settling the payment of a later plan again never starts it
-  before the head, even when the period-end worker is late and its stored
-  start has passed. This holds however late the payment is, including after
-  the whole quoted cycle. Only when nothing runs any more does such an order
-  start at the time it is paid.
+  are issued after a newer plan reserved its own. Plans that wait start in
+  the order they wait: settling the payment of a waiting plan again never
+  starts it before the head, even when the period-end worker is late and its
+  stored start has passed. An order paid for the first time follows one
+  rule however late the payment is: it waits behind whatever has not ended
+  yet, and once nothing ahead of it is left it starts when it is paid, on
+  the cycle it was quoted or, when that cycle is over, on one counted from
+  the payment. When the period-end worker is more than a cycle late, the
+  cycles of the waiting plans can all be over. The order then starts, and
+  those plans move behind its period with a whole cycle and their reserved
+  credits.
 - A running trial takes a waiting plan like any other plan: a purchase, an
   operator grant and a CLI grant may all be stacked behind it. Before
   2026-12-30 a plan could not be preordered behind a trial. The trial product
