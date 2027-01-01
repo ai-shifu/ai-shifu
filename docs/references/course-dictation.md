@@ -83,6 +83,8 @@ The configured provider and model identify the invocation. In
 zero. The usage write is best-effort and independent of the learner result.
 
 For an optional paid smoke test, configure the model on an isolated deployment.
+Use HTTPS for remote deployments. The script accepts HTTP only on
+`localhost`, `127.0.0.1` and `[::1]`.
 Use a test learner in a course that allows written follow-ups. Install
 `espeak-ng` and `ffmpeg`, set `DICTATION_SMOKE_LEARNER_TOKEN`, and run
 from `src/api`.

@@ -5,7 +5,7 @@ import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import httpx
 
@@ -50,7 +50,7 @@ def main() -> int:
         "--live", action="store_true", help="Allow one paid provider invocation"
     )
     parser.add_argument(
-        "--origin", required=True, help="Origin of the isolated test deployment"
+        "--origin", required=True, help="HTTPS test origin (HTTP only on loopback)"
     )
     parser.add_argument("--course", required=True)
     parser.add_argument("--lesson", required=True)
@@ -67,23 +67,26 @@ def main() -> int:
         parser.error(
             "Set DICTATION_SMOKE_LEARNER_TOKEN to the test learner session token."
         )
-    origin = args.origin.rstrip("/")
-    url = urlsplit(origin)
+    try:
+        url = httpx.URL(args.origin)
+    except httpx.InvalidURL:
+        parser.error("--origin must be a test deployment origin.")
     if (
         url.scheme not in {"http", "https"}
-        or not url.hostname
-        or url.path
-        or url.query
-        or url.fragment
-        or url.username
-        or url.password
+        or not url.host
+        or url.raw_path != b"/"
+        or "#" in args.origin
+        or url.userinfo
     ):
         parser.error("--origin must be a test deployment origin.")
+    if url.scheme == "http" and url.host not in {"localhost", "127.0.0.1", "::1"}:
+        parser.error("--origin requires HTTPS for remote deployments.")
+    origin = str(url).rstrip("/")
     course, lesson = (quote(value, safe="") for value in (args.course, args.lesson))
     path = f"/api/learn/shifu/{course}/follow-up/{lesson}/transcription"
     try:
         response = httpx.post(
-            origin + path,
+            url.copy_with(path=path),
             headers={"Origin": origin, "Token": token},
             files={"file": ("synthetic.pcm", _synthetic_speech(), "audio/pcm")},
             data={
@@ -93,6 +96,8 @@ def main() -> int:
             },
             timeout=45,
             follow_redirects=False,
+            # Keep loopback tokens off any HTTP proxy set in the environment.
+            trust_env=url.scheme == "https",
         )
         response.raise_for_status()
         payload = response.json()
