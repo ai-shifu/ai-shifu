@@ -8,8 +8,8 @@ import ProfileOnboardingConversation, {
 } from './ProfileOnboardingConversation';
 
 const mockToast = jest.fn();
-jest.mock('@/components/dictation/LessonAnswerDictation', () => ({
-  LessonAnswerDictation: () => null,
+jest.mock('@/components/dictation/DictationInputAction', () => ({
+  DictationInputAction: () => null,
 }));
 
 jest.mock('@/hooks/use-toast', () => ({

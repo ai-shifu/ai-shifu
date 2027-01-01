@@ -25,7 +25,7 @@ import {
 } from '@/lib/system-interaction';
 import { CHAT_TYPEWRITER_SPEED_MS } from '@/constants/ui-constants';
 import { resolveMarkdownFlowLocale } from '@/lib/markdown-flow-locale';
-import { LessonAnswerDictation } from '@/components/dictation/LessonAnswerDictation';
+import { DictationInputAction } from '@/components/dictation/DictationInputAction';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,
@@ -132,8 +132,7 @@ const ContentBlock = memo(
         ? false
         : item.readonly;
     const resolvedUserInput = isPayInteraction ? '' : savedInput.text;
-    const acceptsImages =
-      learnerImagesEnabled &&
+    const editableAnswer =
       item.type === ChatContentItemType.INTERACTION &&
       !resolvedReadonly &&
       !isSystemInteractionContent(item.content);
@@ -210,16 +209,17 @@ const ContentBlock = memo(
           interactionDefaultValueOptions={
             lessonFeedbackInteractionDefaultValueOptions
           }
-          showImageInput={acceptsImages}
+          showImageInput={learnerImagesEnabled && editableAnswer}
           renderInputActions={
-            acceptsImages &&
+            editableAnswer &&
+            !isLessonFeedbackInteraction &&
             item.isDictationAnchor === true &&
             !item.user_input?.trim() &&
             answerCourseId &&
             answerLessonId &&
             blockBid
               ? input => (
-                  <LessonAnswerDictation
+                  <DictationInputAction
                     {...input}
                     mode='read'
                     target={{

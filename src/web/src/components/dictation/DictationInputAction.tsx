@@ -6,40 +6,45 @@ import { useDictationEnabled } from './dictation-availability';
 import { useDictation } from './use-dictation';
 import styles from './DictationBar.module.scss';
 
-type AnswerProps = InputActionProps & {
-  mode: 'read' | 'listen';
+type Props = {
   target: Omit<DictationTarget, 'inputKind'>;
   attachments: readonly string[];
-};
+} & (
+  | (InputActionProps & { mode: 'read' | 'listen' | 'text' })
+  | {
+      mode: 'live_voice';
+      value: string;
+      disabled: boolean;
+      onValueChange: (draft: string) => void;
+    }
+);
 
-export function LessonAnswerDictation(props: AnswerProps) {
-  return useDictationEnabled() ? <AnswerControls {...props} /> : null;
+export function DictationInputAction(props: Props) {
+  return useDictationEnabled() ? <InputControls {...props} /> : null;
 }
 
-function AnswerControls({
-  mode,
-  target,
-  attachments,
-  value,
-  disabled,
-  insertText,
-}: AnswerProps) {
+function InputControls(props: Props) {
+  const { mode, target, attachments, value, disabled } = props;
+  const answer = mode === 'read' || mode === 'listen';
   const controls = useRef<HTMLSpanElement>(null);
   const dictation = useDictation({
     enabled: !disabled,
     getField: () => controls.current?.parentElement?.querySelector('textarea'),
     mode,
-    target: { ...target, inputKind: 'interaction' },
+    target: answer ? { ...target, inputKind: 'interaction' } : target,
     value,
     draftRevision: attachments,
-    applyEdit: ({ replacement }) => insertText(replacement),
+    applyEdit: ({ draft, replacement }) =>
+      props.mode === 'live_voice'
+        ? props.onValueChange(draft)
+        : props.insertText(replacement),
   });
   const active = dictation.phase !== 'idle';
   const { cancel } = dictation;
   const wasActive = useRef(false);
 
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!answer || !active) return;
     // Stop capture immediately on a choice change, before a late insertion
     // would be rejected by the renderer.
     const choices = controls.current?.closest('.multi-select-container');
@@ -52,7 +57,7 @@ function AnswerControls({
     };
     choices?.addEventListener('input', onChoice);
     return () => choices?.removeEventListener('input', onChoice);
-  }, [active, cancel]);
+  }, [active, answer, cancel]);
 
   useLayoutEffect(() => {
     if (
@@ -70,14 +75,14 @@ function AnswerControls({
   return (
     <span
       ref={controls}
-      className={styles.answerControls}
+      className={styles.controls}
       data-recording={active || undefined}
     >
       {active ? (
         <DictationBar dictation={dictation} />
       ) : (
         <DictateButton
-          answer
+          answer={answer}
           start={dictation.start}
           disabled={disabled}
         />

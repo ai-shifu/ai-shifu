@@ -40,12 +40,7 @@ import {
   resolveCourseCreditInsufficientAudience,
   showCreditInsufficientToast,
 } from '@/lib/credit-insufficient-toast';
-import {
-  DictateButton,
-  DictationFrame,
-} from '@/components/dictation/DictationBar';
-import { useDictationEnabled } from '@/components/dictation/dictation-availability';
-import { useDictation } from '@/components/dictation/use-dictation';
+import { DictationInputAction } from '@/components/dictation/DictationInputAction';
 import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
@@ -1006,107 +1001,101 @@ export default function AskBlock({
     );
   };
 
-  const dictationEnabled = useDictationEnabled();
-  const canDictate =
-    dictationEnabled &&
-    hasDictationAnchor &&
-    expanded &&
-    !printMode &&
-    !readonlyHistory &&
-    askMode !== 'disabled' &&
-    (!isLive ||
-      (liveVoice?.readiness === 'ready' &&
-        liveVoice.state === 'ended' &&
-        !liveVoice.microphonePending &&
-        !liveVoice.textPending));
-  const dictation = useDictation({
-    enabled: canDictate && !imagesUploading && !isStreamingRef.current,
-    getField: () => inputWrapperRef.current?.querySelector('textarea'),
-    mode: isLive ? 'live_voice' : 'text',
-    target: {
-      shifuBid: shifu_bid,
-      outlineBid: outline_bid,
-      elementBid: element_bid,
-      preview: preview_mode,
-    },
-    value: inputValue,
-    draftRevision: attachedImages,
-    applyEdit: ({ draft }) => editDraft(draft),
-  });
-  const dictateButton = canDictate ? (
-    <DictateButton
-      start={dictation.start}
-      disabled={imagesUploading || isStreamingRef.current}
-    />
-  ) : null;
-
   const renderInput = (extraClass?: string) => {
     if (readonlyHistory || printMode || !expanded || askMode === 'disabled') {
       return null;
     }
 
+    const target = {
+      shifuBid: shifu_bid,
+      outlineBid: outline_bid,
+      elementBid: element_bid,
+      preview: preview_mode,
+    };
+    const busy = imagesUploading || isStreamingRef.current;
     return (
       <div
+        dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
         className={cn(extraClass)}
         ref={inputWrapperRef}
         onKeyDownCapture={isLive ? undefined : handleInputKeyDownCapture}
       >
-        <DictationFrame
-          dir={isRtlLocale(hostLanguage) ? 'rtl' : 'ltr'}
-          textInput={!isLive && canDictate}
-          dictation={dictation}
-        >
-          {isLive && liveVoice ? (
-            <LiveVoiceAskInput
-              controller={liveVoice}
-              target={liveTarget}
-              value={inputValue}
-              onChange={handleInputChange}
-              onSend={method => {
-                pendingSubmissionMethodRef.current = method;
-                void handleSendCustomQuestion();
-              }}
-              mobile={mobileStyle}
-              dictateButton={dictateButton}
-            />
-          ) : (
-            <MarkdownFlowInput
-              showImageInput={!isLive}
-              imageInput={
-                !isLive
-                  ? {
-                      ...imageInput,
-                      disabled: isStreamingRef.current,
-                      // A picker or handler from an earlier render can outlive
-                      // the enabled controls. Check again at the time of use.
-                      onSelect: files => {
-                        if (!isStreamingRef.current)
-                          imageInput.onSelect?.(files);
-                      },
-                      onRemove: index => {
-                        if (!isStreamingRef.current)
-                          imageInput.onRemove?.(index);
-                      },
-                    }
-                  : undefined
-              }
-              disabled={isLive}
-              locale={markdownFlowLocale}
-              lang=''
-              placeholder={t('module.chat.liveVoicePlaceholder')}
-              title={t('module.chat.askContent')}
-              value={inputValue}
-              onChange={handleInputChange}
-              onSend={handleSendCustomQuestion}
-              sendShortcut={mobileStyle ? 'none' : 'enter'}
-              className={cn(
-                styles.inputGroup,
-                isStreamingRef.current ? styles.isSending : '',
-              )}
-            />
-          )}
-          {!isLive && dictateButton}
-        </DictationFrame>
+        {isLive && liveVoice ? (
+          <LiveVoiceAskInput
+            controller={liveVoice}
+            target={liveTarget}
+            value={inputValue}
+            onChange={handleInputChange}
+            onSend={method => {
+              pendingSubmissionMethodRef.current = method;
+              void handleSendCustomQuestion();
+            }}
+            mobile={mobileStyle}
+            dictateButton={
+              hasDictationAnchor &&
+              liveVoice.readiness === 'ready' &&
+              liveVoice.state === 'ended' &&
+              !liveVoice.microphonePending &&
+              !liveVoice.textPending ? (
+                <DictationInputAction
+                  mode='live_voice'
+                  target={target}
+                  attachments={attachedImages}
+                  value={inputValue}
+                  disabled={busy}
+                  onValueChange={editDraft}
+                />
+              ) : null
+            }
+          />
+        ) : (
+          <MarkdownFlowInput
+            showImageInput={!isLive}
+            imageInput={
+              !isLive
+                ? {
+                    ...imageInput,
+                    disabled: isStreamingRef.current,
+                    // A picker or handler from an earlier render can outlive
+                    // the enabled controls. Check again at the time of use.
+                    onSelect: files => {
+                      if (!isStreamingRef.current) imageInput.onSelect?.(files);
+                    },
+                    onRemove: index => {
+                      if (!isStreamingRef.current) imageInput.onRemove?.(index);
+                    },
+                  }
+                : undefined
+            }
+            disabled={isLive}
+            locale={markdownFlowLocale}
+            lang=''
+            placeholder={t('module.chat.liveVoicePlaceholder')}
+            title={t('module.chat.askContent')}
+            value={inputValue}
+            inputKey={askTargetKey}
+            onValueChange={editDraft}
+            renderInputActions={
+              hasDictationAnchor && !isLive
+                ? input => (
+                    <DictationInputAction
+                      {...input}
+                      mode='text'
+                      target={target}
+                      attachments={attachedImages}
+                      disabled={input.disabled || busy}
+                    />
+                  )
+                : undefined
+            }
+            onSend={handleSendCustomQuestion}
+            sendShortcut={mobileStyle ? 'none' : 'enter'}
+            className={cn(
+              styles.inputGroup,
+              isStreamingRef.current ? styles.isSending : '',
+            )}
+          />
+        )}
         {isLive && liveVoice ? (
           <LiveVoiceAskControls
             controller={liveVoice}

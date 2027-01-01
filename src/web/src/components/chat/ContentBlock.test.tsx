@@ -8,8 +8,8 @@ import { uploadLearnerImage } from '@/api/learning';
 import { waitFor } from '@testing-library/react';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 
-jest.mock('@/components/dictation/LessonAnswerDictation', () => ({
-  LessonAnswerDictation: () => null,
+jest.mock('@/components/dictation/DictationInputAction', () => ({
+  DictationInputAction: () => null,
 }));
 
 jest.mock('@/api/learning', () => ({
@@ -326,4 +326,24 @@ it('keeps question metadata out of reading output when it arrives later', () => 
     guideInteraction.content + 'accept hint',
   );
   expect(screen.queryByText('Q?')).not.toBeInTheDocument();
+});
+
+it('keeps the answer input action available without image uploads', () => {
+  render(
+    <ContentBlock
+      item={{
+        ...guideInteraction,
+        isDictationAnchor: true,
+        content: '?[...Type]',
+      }}
+      mobileStyle={false}
+      blockBid={guideInteraction.element_bid}
+      answerCourseId='course'
+      answerLessonId='lesson'
+      onSend={onSend}
+    />,
+  );
+  const props = mockRendererProps.mock.calls.at(-1)![0];
+  expect(props.showImageInput).toBe(false);
+  expect(props.renderInputActions).toEqual(expect.any(Function));
 });

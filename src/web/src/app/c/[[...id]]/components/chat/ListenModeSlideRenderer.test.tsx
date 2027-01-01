@@ -29,8 +29,8 @@ afterEach(() => {
   mockAttachedImages.length = 0;
   mockImagesUploading = false;
 });
-jest.mock('@/components/dictation/LessonAnswerDictation', () => ({
-  LessonAnswerDictation: () => null,
+jest.mock('@/components/dictation/DictationInputAction', () => ({
+  DictationInputAction: () => null,
 }));
 
 jest.mock('@/hooks/use-learner-images', () => ({

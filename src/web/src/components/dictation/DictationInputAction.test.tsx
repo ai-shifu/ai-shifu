@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { transcribeInput } from '@/api/learning';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { DictationAvailability } from './dictation-availability';
-import { LessonAnswerDictation } from './LessonAnswerDictation';
+import { DictationInputAction } from './DictationInputAction';
 
 const mockTrackEvent = jest.fn();
 jest.mock('@/hooks/use-tracking', () => ({
@@ -66,7 +66,7 @@ function EditableAnswer({
           onChange={event => setValue(event.target.value)}
         />
         {!readonly && (
-          <LessonAnswerDictation
+          <DictationInputAction
             mode={mode}
             target={{
               shifuBid: 'private-course',

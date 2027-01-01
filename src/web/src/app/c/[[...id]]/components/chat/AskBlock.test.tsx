@@ -99,7 +99,8 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     locale,
     lang,
     value,
-    onChange,
+    onValueChange,
+    renderInputActions,
     onSend,
     sendShortcut,
     textareaClassName,
@@ -110,7 +111,8 @@ jest.mock('markdown-flow-ui/renderer', () => ({
     locale?: string;
     lang?: string;
     value: string;
-    onChange: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
+    onValueChange: (value: string) => void;
+    renderInputActions?: import('markdown-flow-ui/renderer').RenderInputActions;
     onSend: () => void;
     sendShortcut?: 'enter' | 'none';
     textareaClassName?: string;
@@ -119,50 +121,67 @@ jest.mock('markdown-flow-ui/renderer', () => ({
       images: string[];
       onSelect?: (files: File[]) => void;
     };
-  }) => (
-    <div
-      data-testid='ask-input-wrapper'
-      data-locale={locale}
-      lang={lang}
-      data-send-shortcut={sendShortcut}
-    >
-      {showImageInput ? (
-        <input
-          type='file'
-          hidden
-          onChange={event =>
-            imageInput?.onSelect?.(Array.from(event.target.files ?? []))
-          }
+  }) => {
+    const field = jest
+      .requireActual<typeof import('react')>('react')
+      .useRef<HTMLTextAreaElement>(null);
+    return (
+      <div
+        data-testid='ask-input-wrapper'
+        data-locale={locale}
+        lang={lang}
+        data-send-shortcut={sendShortcut}
+      >
+        {showImageInput ? (
+          <input
+            type='file'
+            hidden
+            onChange={event =>
+              imageInput?.onSelect?.(Array.from(event.target.files ?? []))
+            }
+          />
+        ) : null}
+        {imageInput?.images.map(url => (
+          <span
+            key={url}
+            data-src={url}
+            role='img'
+            aria-label='uploaded image'
+          />
+        ))}
+        <textarea
+          disabled={disabled}
+          aria-label='ask-input'
+          className={textareaClassName}
+          value={value}
+          ref={field}
+          onChange={event => onValueChange(event.target.value)}
+          onKeyDown={event => {
+            if (
+              sendShortcut === 'enter' &&
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              onSend();
+            }
+          }}
         />
-      ) : null}
-      {imageInput?.images.map(url => (
-        <span
-          key={url}
-          data-src={url}
-          role='img'
-          aria-label='uploaded image'
-        />
-      ))}
-      <textarea
-        disabled={disabled}
-        aria-label='ask-input'
-        className={textareaClassName}
-        value={value}
-        onChange={onChange}
-        onKeyDown={event => {
-          if (
-            sendShortcut === 'enter' &&
-            event.key === 'Enter' &&
-            !event.shiftKey &&
-            !event.nativeEvent.isComposing
-          ) {
-            onSend();
-          }
-        }}
-      />
-      <button onClick={onSend}>send</button>
-    </div>
-  ),
+        {renderInputActions?.({
+          value,
+          disabled: !!disabled,
+          insertText: text => {
+            const { selectionStart, selectionEnd } = field.current!;
+            onValueChange(
+              value.slice(0, selectionStart) + text + value.slice(selectionEnd),
+            );
+            return true;
+          },
+        })}
+        <button onClick={onSend}>send</button>
+      </div>
+    );
+  },
 }));
 
 jest.mock('@/hooks/use-toast', () => ({

@@ -30,46 +30,16 @@
 // The editors already measure one row (line height plus vertical padding)
 // as their minimum. Cap only the visual height, leaving their inline autosize
 // intact for the first paint after cancellation or an edit.
-.frame:has(.mic) textarea:placeholder-shown,
-.frame > [inert] textarea,
-:global([data-slot='input-group']):has(.answerControls)
-  textarea:placeholder-shown,
-:global([data-slot='input-group']):has(.answerControls[data-recording])
-  textarea {
+:global([data-slot='input-group']):has(.controls) textarea:placeholder-shown,
+div:has(> .controls) textarea:placeholder-shown,
+:global([data-slot='input-group']):has(.controls[data-recording]) textarea,
+div:has(> .controls[data-recording]) textarea {
   max-height: calc(1lh + 12px);
   overflow-y: hidden;
 
   &::placeholder {
     white-space: nowrap;
     text-overflow: ellipsis;
-  }
-}
-
-.frame {
-  position: relative;
-
-  > [inert] {
-    pointer-events: none;
-
-    > .mic {
-      visibility: hidden;
-    }
-  }
-
-  &:focus-within > [inert] > :first-child {
-    border-color: var(--primary);
-  }
-}
-
-.textInput {
-  textarea {
-    padding-inline-end: 40px !important;
-  }
-
-  > .mic {
-    position: absolute;
-    inset-inline-end: 39px;
-    inset-block-end: 1px;
   }
 }
 
@@ -117,14 +87,15 @@
   }
 }
 
-// Keep the input row mounted and leave the attachment previews visible.
-:global([data-slot='input-group']):has(.answerControls[data-recording]) {
+// Both the Live composer and MarkdownFlow render actions next to the draft.
+:global([data-slot='input-group']):has(.controls[data-recording]),
+div:has(> .controls[data-recording]) {
   position: relative;
 }
 
-:global([data-slot='input-group']):has(.answerControls[data-recording])
-  > :not(.answerControls),
-.frame > [inert] > :first-child > * {
+:global([data-slot='input-group']):has(.controls[data-recording])
+  > :not(.controls),
+div:has(> .controls[data-recording]) > :not(.controls) {
   visibility: hidden;
 
   a > img {
@@ -133,7 +104,7 @@
   }
 }
 
-.answerControls {
+.controls {
   display: flex;
   flex: none;
   align-self: flex-end;
@@ -144,7 +115,7 @@
   }
 }
 
-:global(.multi-select-input-row):has(.answerControls[data-recording])
+:global(.multi-select-input-row):has(.controls[data-recording])
   :global(.multi-select-confirm-wrapper) {
   visibility: hidden;
 }

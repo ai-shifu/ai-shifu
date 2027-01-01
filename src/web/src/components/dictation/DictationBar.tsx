@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { MicrophoneWaveform } from '@/components/MicrophoneWaveform';
@@ -38,53 +38,6 @@ export function DictateButton({
         aria-hidden
       />
     </button>
-  );
-}
-
-/** Keep the real editor mounted so its draft and attachments survive capture. */
-export function DictationFrame({
-  children,
-  textInput,
-  dictation,
-  dir,
-}: {
-  children: ReactNode;
-  textInput: boolean;
-  dictation: Dictation;
-  dir: 'rtl' | 'ltr';
-}) {
-  const active = dictation.phase !== 'idle';
-  const original = useRef<HTMLDivElement>(null);
-  const wasActive = useRef(false);
-  useLayoutEffect(() => {
-    const composer = original.current;
-    if (!composer) return;
-    composer.toggleAttribute('inert', active);
-    if (
-      !active &&
-      wasActive.current &&
-      document.activeElement === document.body
-    ) {
-      composer
-        .querySelector<HTMLButtonElement>('[data-dictate-button]')
-        ?.focus({ preventScroll: true });
-    }
-    wasActive.current = active;
-  }, [active]);
-  return (
-    <div
-      className={styles.frame}
-      dir={dir}
-    >
-      <div
-        className={textInput ? styles.textInput : undefined}
-        ref={original}
-        aria-hidden={active || undefined}
-      >
-        {children}
-      </div>
-      {active && <DictationBar dictation={dictation} />}
-    </div>
   );
 }
 
