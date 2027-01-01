@@ -137,6 +137,25 @@ def test_forward_wav_and_model_once_with_only_reported_usage(
         assert sensitive not in caplog.text
 
 
+@pytest.mark.parametrize("model", ["gpt-transcribe", "gpt-4o-transcribe", "whisper-1"])
+def test_openai_detects_the_language_without_an_interface_hint(
+    recording: bytes, monkeypatch: pytest.MonkeyPatch, model: str
+) -> None:
+    payloads = []
+
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        payloads.append(await request.aread())
+        return httpx.Response(200, json={"text": "Nessun dorma"})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
+    result = start_model(model).transcribe(recording, 1, "en")
+    assert result == TranscriptionResult("Nessun dorma")
+    (payload,) = payloads
+    assert b"language" not in payload
+
+
 @pytest.mark.parametrize(
     ("status", "body", "category"),
     [

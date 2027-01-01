@@ -164,6 +164,35 @@ def test_configured_qwen_model_sends_one_wav_and_returns_the_full_transcript(
         assert private not in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("language", "hint"),
+    [
+        ("en", {"language_hints": ["en"]}),
+        ("zh", {"language_hints": ["zh"]}),
+        ("ur", {}),
+        (None, {}),
+    ],
+)
+def test_interface_language_is_hinted_only_when_qwen_accepts_it(
+    recording: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    language: str | None,
+    hint: dict,
+) -> None:
+    parameters = []
+
+    async def exchange(
+        _transport: httpx.AsyncHTTPTransport, request: httpx.Request
+    ) -> httpx.Response:
+        parameters.append(json.loads(request.content)["parameters"])
+        return httpx.Response(200, json={"output": {"text": "Nessun dorma"}})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
+    result = start_model().transcribe(recording, 30, language)
+    assert result == TranscriptionResult("Nessun dorma")
+    assert parameters == [{"format": "wav", "sample_rate": "16000", **hint}]
+
+
 def test_qwen_no_words_is_an_empty_transcript(
     recording: bytes, monkeypatch: pytest.MonkeyPatch
 ) -> None:

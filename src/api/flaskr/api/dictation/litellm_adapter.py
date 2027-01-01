@@ -3,6 +3,9 @@
 Use the pinned SDK's request/response transforms before its callback and
 duration-estimation layer. Keep redirects, retries and payload logging off
 without changing process-wide settings for concurrent teaching calls.
+
+These providers detect the spoken language and never receive the interface
+language: most can only be told one language, which can rewrite speech in another.
 """
 
 import math
@@ -193,7 +196,7 @@ def _native_model(
         return None
 
     async def exchange(
-        wav: bytes, io_timeout: float
+        wav: bytes, io_timeout: float, _language: str | None
     ) -> TranscriptionResult | TranscriptionError:
         usage = None
         try:
@@ -259,7 +262,7 @@ def _sdk_model(
     model: str, key: str, base_url: str, azure_version: str | None = None
 ) -> Transcriber:
     async def exchange(
-        wav: bytes, io_timeout: float
+        wav: bytes, io_timeout: float, _language: str | None
     ) -> TranscriptionResult | TranscriptionError:
         try:
             async with httpx.AsyncClient(follow_redirects=False) as http_client:

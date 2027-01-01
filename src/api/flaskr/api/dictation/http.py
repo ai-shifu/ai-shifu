@@ -60,18 +60,21 @@ def status_category(status: int) -> TranscriptionErrorCategory:
 
 def deadline_transcriber(
     exchange: Callable[
-        [bytes, float], Awaitable[TranscriptionResult | TranscriptionError]
+        [bytes, float, str | None],
+        Awaitable[TranscriptionResult | TranscriptionError],
     ],
 ) -> Transcriber:
     """Stop one async HTTP exchange at its deadline before raising a safe error."""
 
-    def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
+    def transcribe(
+        wav: bytes, timeout: float, language: str | None = None
+    ) -> TranscriptionResult:
         loop = asyncio.new_event_loop()
         deadline = loop.time() + timeout
 
         async def run_exchange() -> TranscriptionResult | TranscriptionError:
             async with asyncio.timeout_at(deadline):
-                return await exchange(wav, timeout)
+                return await exchange(wav, timeout, language)
 
         try:
             try:

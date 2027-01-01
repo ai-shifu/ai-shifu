@@ -35,6 +35,22 @@ and SDK transport. It requires an HTTPS endpoint, API-key authentication
 and a single request. Streaming, polling jobs, gRPC and cloud identity flows
 are outside this contract. Test each deployment with its own credentials.
 
+### Language hints
+
+With automatic detection, Qwen Audio can return very short or unclear speech in
+an unrelated language. In recorded tests, an English "Yes" over music came back
+as Chinese until the request named English. DashScope requests therefore carry
+the learner's current interface language in `language_hints`. Languages that
+DashScope does not list, such as Urdu, keep automatic detection.
+
+The hint is a preference, not a filter. Learners can still use words or whole
+sentences in another language, and the provider can still return the wrong one.
+A learner who speaks a language other than the interface language gains nothing
+from it. The hint does not detect silence or remove other voices in the room.
+
+Other providers receive no hint. `openai/gpt-transcribe` returned no unrelated
+language in the same tests, and most others can only be told a single language.
+
 ### DashScope
 
 With only a Beijing `DASHSCOPE_API_KEY` and the model ID, dictation uses

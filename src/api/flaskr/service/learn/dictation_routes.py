@@ -9,6 +9,7 @@ from flaskr.api.dictation import get_dictation_model
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.dao import release_session_classified
+from flaskr.i18n import get_current_language, get_i18n_list
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
@@ -165,8 +166,15 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
                 else BILL_USAGE_SCENE_PROD
             ),
         )
+        # An unknown client locale is not worth a rejected recording.
+        locale = get_current_language()
+        language = locale.partition("-")[0] if locale in get_i18n_list() else None
         # Only scalar context and the resolved model are needed while ASR runs.
         release_session_classified(source="lesson dictation")
         return make_common_response(
-            {"text": transcribe_recording(app, context, files[0], model)}
+            {
+                "text": transcribe_recording(
+                    app, context, files[0], model, language=language
+                )
+            }
         )

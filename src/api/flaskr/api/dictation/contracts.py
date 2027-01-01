@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal, get_args
+from typing import Literal, Protocol, get_args
 
 ConfigReader = Callable[[str], object]
 
@@ -55,5 +55,14 @@ class TranscriptionError(Exception):
         self.usage = usage
 
 
-Transcriber = Callable[[bytes, float], TranscriptionResult]
+class Transcriber(Protocol):
+    """Transcribe one WAV within a time budget."""
+
+    def __call__(
+        self, wav: bytes, timeout: float, language: str | None = None
+    ) -> TranscriptionResult:
+        """Use an ISO 639 code as a hint. Speech in other languages stays valid."""
+        ...
+
+
 AdapterFactory = Callable[[ConfigReader, str], Transcriber | None]

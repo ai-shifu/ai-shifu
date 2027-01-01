@@ -76,7 +76,7 @@ def test_multipart_provider_uses_its_own_route_and_credentials(
         assert selected is not None
         assert (selected.provider, selected.model) == (provider, name)
         assert not calls
-        assert selected.transcribe(b"private-audio", 2) == TranscriptionResult(
+        assert selected.transcribe(b"private-audio", 2, "en") == TranscriptionResult(
             "private-transcript"
         )
     (request,) = calls
@@ -84,6 +84,7 @@ def test_multipart_provider_uses_its_own_route_and_credentials(
     assert request.headers[key_header] == key_value
     assert b"private-audio" in request.content
     assert name.encode() in request.content
+    assert b"language" not in request.content
     for marker in ("private-transcript", "private-audio", "private-key"):
         assert marker not in caplog.text
 
