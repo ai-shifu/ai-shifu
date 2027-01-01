@@ -167,7 +167,9 @@ its origin:
 - 2027-01-01: keep an orderless plan change on the subscription while the
   queue uses the next-plan pointer. Paid plans run for their full cycles.
   The original target returns when the queue empties and the downgrade
-  event applies it at the next period end. No synthetic order is created.
+  event applies it at the next period end. Replaying a renewal or settling
+  a late renewal outside the queue leaves this target in place. No
+  synthetic order is created.
   Starting or upgrading immediately supersedes the earlier target. A
   provider takeover also clears it, even if the provider event arrives
   before the paid order. Both cases preserve the actual waiting orders.

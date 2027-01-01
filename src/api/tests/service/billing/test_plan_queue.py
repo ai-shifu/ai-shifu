@@ -1520,8 +1520,13 @@ def test_a_plan_change_scheduled_without_an_order_is_applied_at_the_boundary(
 
 @pytest.mark.parametrize(
     "origins",
-    [(REFERRAL_REWARD,), (OPERATOR_GRANT,), (CUSTOMER_PREORDER, REFERRAL_REWARD)],
-    ids=["reward", "operator", "purchase-then-reward"],
+    [
+        (REFERRAL_REWARD,),
+        (OPERATOR_GRANT,),
+        (PLAIN_RENEWAL,),
+        (CUSTOMER_PREORDER, REFERRAL_REWARD),
+    ],
+    ids=["reward", "operator", "plain-renewal", "purchase-then-reward"],
 )
 def test_a_scheduled_plan_change_survives_the_queue(
     billing_renewal_app: Flask,
@@ -1567,6 +1572,22 @@ def test_a_scheduled_plan_change_survives_the_queue(
     assert load_queued_plan_orders(_subscription()) == []
     assert _subscription().next_product_bid == MONTHLY
     assert "preorder_order_bid" not in _subscription().metadata_json
+
+    # An order can be settled again after its plan has started.
+    # Replaying the running order must leave the restored change in place.
+    _move_clock(
+        monkeypatch, _subscription().current_period_start_at + timedelta(days=1)
+    )
+    last_order = _order(f"bill-waiting-{len(origins) - 1}")
+    assert grant_paid_order_credits(app, last_order) is False
+    dao.db.session.commit()
+    dao.db.session.expire_all()
+    assert _subscription().next_product_bid == MONTHLY
+    assert _subscription().product_bid == MONTHLY_PRO
+    assert _subscription().current_period_end_at == boundary
+    assert CreditWallet.query.one().available_credits == MONTHLY_PRO_CREDITS
+    assert CreditWallet.query.one().reserved_credits == 0
+
     _run_boundary(
         app, monkeypatch, boundary, only=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE
     )
@@ -1576,6 +1597,45 @@ def test_a_scheduled_plan_change_survives_the_queue(
     assert rechain_queued_plan_orders(app, _subscription()) == []
     assert _subscription().next_product_bid == ""
     assert BillingOrder.query.count() == len(origins)
+
+
+@pytest.mark.parametrize(
+    "origin", [PLAIN_RENEWAL, CUSTOMER_PREORDER], ids=["plain-renewal", "preorder"]
+)
+def test_late_payment_keeps_an_orderless_change_for_the_next_boundary(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    origin: dict[str, object],
+) -> None:
+    app = billing_renewal_app
+    period_end = now_utc() - timedelta(days=40)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=period_end)
+    _subscription().next_product_bid = MONTHLY
+    dao.db.session.commit()
+    _stack_plan(
+        app,
+        "bill-late-renewal",
+        MONTHLY_PRO,
+        origin,
+        paid_minutes_ago=5,
+        quoted_window=(period_end, period_end + timedelta(days=30)),
+    )
+    dao.db.session.expire_all()
+    order = _order("bill-late-renewal")
+    subscription = _subscription()
+    assert subscription.current_period_start_at == order.paid_at
+    assert subscription.product_bid == MONTHLY_PRO
+    assert subscription.next_product_bid == MONTHLY
+    assert load_queued_plan_orders(subscription) == []
+    _run_boundary(
+        app,
+        monkeypatch,
+        subscription.current_period_end_at,
+        only=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+    )
+    dao.db.session.expire_all()
+    assert _subscription().product_bid == MONTHLY
+    assert _subscription().next_product_bid == ""
 
 
 def test_immediate_upgrade_supersedes_a_change_saved_behind_a_preorder(

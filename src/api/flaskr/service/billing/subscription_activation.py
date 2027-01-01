@@ -40,7 +40,11 @@ from .plan_queue import (
     rechain_queued_plan_orders,
     waits_behind_another_plan,
 )
-from .preorders import PREORDER_STATE_PENDING_EFFECTIVE, discard_deferred_plan_change
+from .preorders import (
+    PREORDER_STATE_PENDING_EFFECTIVE,
+    discard_deferred_plan_change,
+    orderless_plan_change,
+)
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
 )
@@ -347,16 +351,17 @@ def activate_subscription_for_paid_order(
                 ),
             )
         self_managed = is_self_managed_billing_provider(subscription.billing_provider)
-        if (
-            not self_managed
-            or order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
-        ):
+        following_product = ""
+        if self_managed and order.order_type == BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL:
+            # A replay or a late payment can bypass the queue. A scheduled
+            # change still belongs to the boundary after the paid cycle.
+            following_product = orderless_plan_change(subscription)
+        else:
             # Starting a new plan supersedes the old scheduled change even
             # when a waiting order currently occupies the next-plan slot.
             discard_deferred_plan_change(subscription)
         if self_managed:
-            # The next plan named here is the head of the plan queue. The
-            # order being applied decides the plan, whatever still waits.
+            # The paid order decides the current product.
             subscription.next_product_bid = ""
         _apply_paid_subscription_cycle_state(
             subscription,
@@ -418,6 +423,8 @@ def activate_subscription_for_paid_order(
             _mark_preorder_effective_applied(order)
             _clear_subscription_preorder_metadata(subscription)
             db.session.add(order)
+        if following_product:
+            subscription.next_product_bid = following_product
     else:
         subscription.current_period_start_at = (
             subscription.current_period_start_at or effective_from

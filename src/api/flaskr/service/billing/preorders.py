@@ -142,6 +142,16 @@ def build_preorder_order_metadata(
     ).to_metadata_json()
 
 
+def orderless_plan_change(subscription: BillingSubscription) -> str:
+    """Return a scheduled target only when the queue does not own the slot."""
+    metadata = subscription.metadata_json
+    if isinstance(metadata, dict) and _normalize_bid(
+        metadata.get(SUBSCRIPTION_PREORDER_ORDER_BID_KEY)
+    ):
+        return ""
+    return _normalize_bid(subscription.next_product_bid)
+
+
 def mark_subscription_preorder_pending(
     subscription: BillingSubscription,
     order: BillingOrder,
@@ -154,10 +164,8 @@ def mark_subscription_preorder_pending(
     )
     # An older scheduled change has no order or credits of its own. Keep
     # its target while the paid queue borrows the next-plan pointer.
-    scheduled_product = _normalize_bid(subscription.next_product_bid)
-    if scheduled_product and not _normalize_bid(
-        metadata.get(SUBSCRIPTION_PREORDER_ORDER_BID_KEY)
-    ):
+    scheduled_product = orderless_plan_change(subscription)
+    if scheduled_product:
         metadata[_DEFERRED_PLAN_CHANGE_KEY] = scheduled_product
     metadata.update(
         _normalize_json_object(

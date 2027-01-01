@@ -84,7 +84,9 @@ The plan starts when everything the creator already holds has ended.
   plan change had only a target and no order, the subscription keeps that
   target in `deferred_plan_change_product_bid` while orders wait. Once the
   last order starts or leaves the queue, the scheduled change is restored
-  for the next period end. It consumes no cycle and grants no credits.
+  for the next period end. Replaying a renewal or settling one too late
+  to join the queue keeps the change scheduled after that paid cycle.
+  The change consumes no cycle and grants no credits.
   An immediate start or upgrade supersedes that scheduled change, as does
   a provider taking control of the cycle. Neither discards the paid plans.
 - The creator overview returns `subscription.has_waiting_plan` using the
