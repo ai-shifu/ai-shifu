@@ -111,6 +111,8 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
             field_schema["type"] = "integer"
         elif typ is float:
             field_schema["type"] = "number"
+        elif typ is bool:
+            field_schema["type"] = "boolean"
     elif origin in (typing.Union, getattr(__import__("types"), "UnionType", ())):
         union_types = typ.__args__ if hasattr(typ, "__args__") else args
 
@@ -170,7 +172,7 @@ def register_schema_to_swagger(cls: object) -> object:
     model_fields = cls.model_fields if issubclass(cls, BaseModel) else {}
     annotations = cls.__annotations__
     try:
-        resolved_annotations = typing.get_type_hints(cls)
+        resolved_annotations = typing.get_type_hints(cls, localns={cls.__name__: cls})
     except (NameError, TypeError, AttributeError):
         resolved_annotations = {}
     for name, typ in annotations.items():
