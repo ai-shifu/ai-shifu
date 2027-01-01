@@ -11,17 +11,38 @@ if TYPE_CHECKING:
 _FIELD = re.compile(r"\{\{|\{\s*([a-zA-Z_][a-zA-Z0-9_-]*)\s*\}(?!\})")
 
 
+def _paired_double_brace_end(template: str, start: int) -> int | None:
+    """Return the index after the closer paired with the opener ending at start."""
+    depth = 1
+    index = start
+    limit = len(template) - 1
+    while index < limit:
+        pair = template[index : index + 2]
+        if pair == "{{":
+            depth += 1
+            index += 2
+        elif pair == "}}":
+            depth -= 1
+            index += 2
+            if depth == 0:
+                return index
+        else:
+            index += 1
+    return None
+
+
 def _fields(template: str) -> Iterator[re.Match[str]]:
     """Skip complete double-brace spans, including any fields inside a question."""
-    last_close = template.rfind("}}")
     start = 0
     while match := _FIELD.search(template, start):
         start = match.end()
         if match[1] is not None:
             yield match
-        elif start <= last_close:
-            # An unclosed example must not hide unrelated fields later in the prompt.
-            start = template.index("}}", start) + 2
+            continue
+        closer = _paired_double_brace_end(template, start)
+        if closer is not None:
+            # An unmatched opener must not consume a later pair's closer.
+            start = closer
 
 
 def extract_variables(template: str) -> list[str]:

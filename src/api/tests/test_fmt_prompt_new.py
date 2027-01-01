@@ -34,6 +34,17 @@ def test_unclosed_example_does_not_swallow_a_later_host_field() -> None:
     )
 
 
+def test_unmatched_opener_does_not_hide_fields_before_a_later_question() -> None:
+    from flaskr.service.learn import utils_v2
+
+    template = "Broken {{ then {goal} and later {{ What is {hidden}? }} end"
+    assert utils_v2.extract_variables(template) == ["goal"]
+    assert (
+        utils_v2.safe_format_template(template, {"goal": "G", "hidden": "H"})
+        == "Broken {{ then G and later {{ What is {hidden}? }} end"
+    )
+
+
 def test_fmt_prompt_ignores_invalid_variable_names(
     app: object, monkeypatch: object
 ) -> None:
