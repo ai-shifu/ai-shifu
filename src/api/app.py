@@ -70,6 +70,7 @@ from flask import Flask  # noqa: E402
 from flask_cors import CORS  # noqa: E402
 from flask_migrate import Migrate  # noqa: E402
 from flaskr.framework.plugin.plugin_manager import (  # noqa: E402
+    PluginManager,
     enable_plugin_manager,
     get_plugin_manager,
 )
@@ -83,6 +84,9 @@ if os.name != "nt":
     from flaskr.common.config import get_config
 
     timezone = get_config("TZ")
+    if not isinstance(timezone, str):
+        message = "TZ must be a string"
+        raise TypeError(message)
     # This must stay a direct env write: time.tzset() reads the process TZ
     # environment variable, and it has to run at import time, before the
     # Flask app (and the registry-backed config instance) exists.
@@ -99,7 +103,7 @@ _application_state = _ApplicationState()
 app: Flask | None = None
 
 
-def load_services_and_plugins(flask_app: Flask, plugin_manager: object) -> None:
+def load_services_and_plugins(flask_app: Flask, plugin_manager: PluginManager) -> None:
     """Load service modules, register their routes, then load flaskr/plugins.
 
     Service routes are registered before the plugin directory loads so plugin

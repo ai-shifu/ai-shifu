@@ -11,12 +11,14 @@ import pytest
 from flask import Flask
 
 
-@pytest.mark.parametrize("preparation_fails", [False, True])
+@pytest.mark.parametrize("failure", [None, "dispose", "prepare"])
 def test_post_fork_initializes_live_after_resetting_resources(
-    monkeypatch: pytest.MonkeyPatch, preparation_fails: bool
+    monkeypatch: pytest.MonkeyPatch, failure: str | None
 ) -> None:
     app = Flask("gunicorn-live-startup")
     engines = {"default": Mock(), "analytics": Mock()}
+    if failure == "dispose":
+        engines["analytics"].dispose.side_effect = RuntimeError
     resources = SimpleNamespace(_instances={"master-client": object()})
     worker_once = object()
     once_factory = Mock(return_value=worker_once)
@@ -38,7 +40,7 @@ def test_post_fork_initializes_live_after_resetting_resources(
         for engine in engines.values():
             engine.dispose.assert_called_once_with(close=False)
         init_tracing.assert_called_once_with(app)
-        if preparation_fails:
+        if failure == "prepare":
             raise RuntimeError
 
     init_live = Mock(side_effect=prepare)
@@ -73,5 +75,39 @@ def test_post_fork_initializes_live_after_resetting_resources(
     config["post_fork"](object(), worker)
     init_live.assert_called_once_with(app)
     once_factory.assert_called_once_with()
-    worker.log.exception.assert_not_called()
-    assert worker.log.warning.call_count == int(preparation_fails)
+    assert worker.log.exception.call_count == int(failure == "dispose")
+    assert worker.log.warning.call_count == int(failure == "prepare")
+
+
+@pytest.mark.parametrize("import_fails", [False, True])
+def test_post_fork_skips_resource_resets_without_an_app(
+    monkeypatch: pytest.MonkeyPatch, import_fails: bool
+) -> None:
+    monkeypatch.setenv("AI_SHIFU_PRELOAD_MASTER", "1")
+    monkeypatch.setitem(
+        sys.modules, "app", None if import_fails else SimpleNamespace(app=None)
+    )
+    resources = SimpleNamespace(_instances={"master-client": object()})
+    monkeypatch.setitem(
+        sys.modules,
+        "langfuse._client.resource_manager",
+        SimpleNamespace(LangfuseResourceManager=resources),
+    )
+    init_live = Mock()
+    monkeypatch.setitem(
+        sys.modules,
+        "flaskr.service.learn.live_ask_routes",
+        SimpleNamespace(init_live_ask_readiness=init_live),
+    )
+    config = runpy.run_path(
+        str(Path(__file__).resolve().parents[1] / "gunicorn.conf.py")
+    )
+    worker = SimpleNamespace(log=Mock())
+
+    config["post_fork"](object(), worker)
+
+    assert "AI_SHIFU_PRELOAD_MASTER" not in os.environ
+    assert resources._instances
+    init_live.assert_not_called()
+    assert worker.log.exception.call_count == int(import_fails)
+    assert worker.log.warning.call_count == int(not import_fails)

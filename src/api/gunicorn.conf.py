@@ -4,9 +4,15 @@
 
 """Configure Gunicorn worker startup and lifecycle hooks."""
 
+from __future__ import annotations
+
 import ctypes
 import gc
 import os
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from gunicorn.workers.base import Worker
 
 # glibc gives each thread that allocates its own malloc arena (up to 8 per CPU), and
 # freed memory stays in those arenas. Each gthread worker accumulates arenas as request,
@@ -54,7 +60,7 @@ def pre_fork(server: object, worker: object) -> None:
     gc.freeze()
 
 
-def post_fork(server: object, worker: object) -> None:
+def post_fork(server: object, worker: Worker) -> None:
     """Reset per-process resources that must not be shared across fork.
 
     SQLAlchemy connection pools created in the master (the DB init in
@@ -68,6 +74,14 @@ def post_fork(server: object, worker: object) -> None:
 
     try:
         from app import app as flask_app
+    except Exception:
+        worker.log.exception("post_fork Flask application import failed")
+        return
+    if flask_app is None:
+        worker.log.warning("post_fork Flask application unavailable")
+        return
+
+    try:
         from flaskr.dao import db
 
         with flask_app.app_context():
