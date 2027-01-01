@@ -5056,6 +5056,57 @@ def test_grant_rejects_a_zero_credit_plan_before_settlement(
         ).count()
 
 
+def test_immediate_package_grant_checks_the_previewed_running_end(
+    app: object, test_client: object, package_grant_user: str
+) -> None:
+    user_bid = package_grant_user
+    url = f"{_USERS_URL}/{user_bid}"
+    boundary = _plan_day_end(9)
+    with app.app_context():
+        _seed_running_plan(user_bid, period_end_at=boundary)
+    preview = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"]
+    payload = {
+        "request_id": "check-immediate-end",
+        "product_bid": "bill-product-plan-monthly-pro",
+        "effective_mode": "immediate",
+        "expected_deferred_start_at": preview["package_deferred_start_at"],
+        "expected_running_period_end_at": preview["package_running_period_end_at"],
+    }
+    with app.app_context():
+        _seed_customer_preorder(
+            creator_bid=user_bid,
+            bill_order_bid="after-preview",
+            product_bid="bill-product-plan-monthly",
+            cycle_start_at=boundary,
+            cycle_end_at=boundary + timedelta(days=30),
+        )
+    tail = get_ok(test_client, f"{url}/credit-grant/bootstrap")["data"][
+        "package_deferred_start_at"
+    ]
+    assert tail != payload["expected_deferred_start_at"]
+    grant_url = f"{url}/packages/grant"
+    for stale_end in (None, to_utc_iso(boundary + timedelta(days=1))):
+        stale = post_json(
+            test_client,
+            grant_url,
+            json={
+                **payload,
+                "expected_running_period_end_at": stale_end,
+                "expected_deferred_start_at": tail,
+            },
+        )
+        assert (
+            stale["code"] == ERROR_CODE["server.billing.manualPlanGrantTimingChanged"]
+        )
+    with app.app_context():
+        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 1
+    granted = post_ok(test_client, grant_url, json=payload)["data"]
+    assert granted["effective_mode"] == "immediate"
+    assert post_ok(test_client, grant_url, json=payload)["data"] == granted
+    with app.app_context():
+        assert BillingOrder.query.filter_by(creator_bid=user_bid).count() == 2
+
+
 def test_package_grant_checks_the_preview_before_writing_but_after_replay(
     app: object, test_client: object, package_grant_user: str
 ) -> None:

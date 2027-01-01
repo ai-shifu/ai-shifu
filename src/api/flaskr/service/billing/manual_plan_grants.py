@@ -335,6 +335,8 @@ def grant_manual_plan_to_user(
     note: str = "",
     verify_preview: bool = False,
     expected_deferred_start_at: datetime | None = None,
+    verify_running_period: bool = False,
+    expected_running_period_end_at: datetime | None = None,
     grant_channel: str = "operator_user_management",
 ) -> ManualPlanGrantResult:
     """Grant a plan immediately or make one free preorder for the next cycle."""
@@ -399,13 +401,18 @@ def grant_manual_plan_to_user(
                     due_preorder_error="server.billing.manualPlanGrantRenewalConflict",
                 )
                 boundary = subscription.current_period_end_at if subscription else None
-                if verify_preview and load_manual_plan_grant_deferred_start(
-                    subscription
-                ) != (
-                    to_naive_utc(expected_deferred_start_at)
-                    if expected_deferred_start_at
-                    else None
-                ):
+                # A reward can move the queue tail without changing the
+                # previewed expiry of a grant that starts immediately.
+                if effective_mode == "after_current" and verify_preview:
+                    expected = expected_deferred_start_at
+                    actual = load_manual_plan_grant_deferred_start(subscription)
+                elif effective_mode == "immediate" and verify_running_period:
+                    expected = expected_running_period_end_at
+                    actual = boundary
+                else:
+                    # Older clients may omit the relevant preview entirely.
+                    expected = actual = None
+                if actual != (to_naive_utc(expected) if expected is not None else None):
                     raise_error("server.billing.manualPlanGrantTimingChanged")
 
                 granted_at = now_utc()

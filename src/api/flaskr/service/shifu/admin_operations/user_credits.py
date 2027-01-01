@@ -347,6 +347,9 @@ def grant_operator_user_package(
             effective_mode=payload.effective_mode,
             verify_preview="expected_deferred_start_at" in payload.model_fields_set,
             expected_deferred_start_at=payload.expected_deferred_start_at,
+            verify_running_period="expected_running_period_end_at"
+            in payload.model_fields_set,
+            expected_running_period_end_at=payload.expected_running_period_end_at,
         )
 
         credit_summary_map = _load_operator_user_credit_summary_map(

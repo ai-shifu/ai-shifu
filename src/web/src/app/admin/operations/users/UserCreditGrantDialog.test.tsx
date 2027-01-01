@@ -614,6 +614,47 @@ describe('UserCreditGrantDialog', () => {
     return { onGranted, rerender };
   };
 
+  test.each(['immediate', 'after_current'])(
+    'submits the relevant preview for %s when a plan is waiting',
+    async timing => {
+      const runningEnd = '2027-01-02T15:59:59Z';
+      mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+        ...packageBootstrap,
+        package_running_period_end_at: runningEnd,
+      });
+      render(
+        <UserCreditGrantDialog
+          open
+          user={baseUser}
+          onOpenChange={jest.fn()}
+          onGranted={jest.fn()}
+        />,
+      );
+      await selectPackage();
+      if (timing === 'immediate') {
+        fireEvent.click(screen.getByRole('button', { name: immediate }));
+      }
+      confirmGrant();
+      submitGrant();
+      await waitFor(() =>
+        expect(mockGrantAdminOperationUserPackage).toHaveBeenCalledTimes(1),
+      );
+      const request = mockGrantAdminOperationUserPackage.mock.calls[0][0];
+      expect(request.expected_deferred_start_at).toBe(deferredStart);
+      if (timing === 'immediate') {
+        expect(request.expected_running_period_end_at).toBe(runningEnd);
+      } else {
+        expect(request).not.toHaveProperty('expected_running_period_end_at');
+      }
+      expect(mockTrackEvent.mock.calls).toEqual([
+        [
+          'operator_package_grant_result',
+          { timing, has_active_plan: true, result: 'success' },
+        ],
+      ]);
+    },
+  );
+
   test('requires an explicit immediate choice for an active plan that cannot be preordered', async () => {
     mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
       ...packageBootstrap,

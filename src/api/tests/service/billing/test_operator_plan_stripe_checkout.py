@@ -988,17 +988,8 @@ def test_grant_at_expiry_waits_for_the_due_queued_plan(
     assert CreditWallet.query.one().reserved_credits == 5
 
 
-@pytest.mark.parametrize("operator", [False, True], ids=["customer", "operator"])
-def test_a_referral_reward_is_a_queue_entry_ahead_of_a_later_preorder(
-    billing_write_client: dict[str, object],
-    monkeypatch: pytest.MonkeyPatch,
-    operator: bool,
-) -> None:
-    app, client = billing_write_client["app"], billing_write_client["client"]
-    boundary = _paid_plan(
-        app, product="bill-product-plan-monthly-pro"
-    ).current_period_end_at
-    reward_bid = grant_referral_plan_reward(
+def _queue_referral_reward(app: Flask) -> str:
+    return grant_referral_plan_reward(
         app,
         request=ReferralPlanRewardRequest(
             reward_bid="invitation",
@@ -1013,6 +1004,52 @@ def test_a_referral_reward_is_a_queue_entry_ahead_of_a_later_preorder(
             rule_snapshot={},
         ),
     ).bill_order_bid
+
+
+def test_only_a_stacked_grant_needs_a_fresh_queue_tail_after_a_reward(
+    billing_write_client: dict[str, object],
+) -> None:
+    app = billing_write_client["app"]
+    boundary = _paid_plan(app).current_period_end_at
+    reward_bid = _queue_referral_reward(app)
+    assert _queued_window(reward_bid) == (boundary, boundary + _MONTH)
+
+    def submit(mode: str) -> manual_plan_grants.ManualPlanGrantResult:
+        return manual_plan_grants.grant_manual_plan_to_user(
+            app,
+            user_bid="creator-1",
+            product_bid="bill-product-plan-monthly-pro",
+            operator_user_bid="operator",
+            request_id="preview-before-reward",
+            effective_mode=mode,
+            verify_preview=True,
+            expected_deferred_start_at=boundary,
+        )
+
+    with pytest.raises(AppError) as exc:
+        submit("after_current")
+    assert exc.value.code == ERROR_CODE["server.billing.manualPlanGrantTimingChanged"]
+    assert BillingOrder.query.count() == 2
+
+    immediate = submit("immediate")
+    assert immediate.effective_mode == "immediate"
+    assert immediate.current_period_end_at == boundary
+    assert _queued_window(reward_bid) == (boundary, boundary + _MONTH)
+    assert CreditWallet.query.one().reserved_credits == 100
+    assert BillingOrder.query.count() == 3
+
+
+@pytest.mark.parametrize("operator", [False, True], ids=["customer", "operator"])
+def test_a_referral_reward_is_a_queue_entry_ahead_of_a_later_preorder(
+    billing_write_client: dict[str, object],
+    monkeypatch: pytest.MonkeyPatch,
+    operator: bool,
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    boundary = _paid_plan(
+        app, product="bill-product-plan-monthly-pro"
+    ).current_period_end_at
+    reward_bid = _queue_referral_reward(app)
     assert CreditWallet.query.one().reserved_credits == 100
     if operator:
         preorder_bid = _grant(app, "free").bill_order_bid

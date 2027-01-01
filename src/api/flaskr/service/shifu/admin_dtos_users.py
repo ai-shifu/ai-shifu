@@ -469,13 +469,21 @@ class AdminOperationUserPackageGrantRequestDTO(BaseModel):
         default=None,
         description="Previewed start of a stacked plan, or explicit null if there was no active plan",
     )
+    expected_running_period_end_at: datetime | None = Field(
+        default=None,
+        description="Previewed running period end for an immediate grant, or null without an active plan",
+    )
     note: str = Field(default="", description="Optional operator note")
 
     def __json__(self) -> dict[str, object]:
         """Return the operator user package grant request as JSON-compatible data."""
         # Keep legacy requests intact. An explicit null preview asserts
         # that no plan was active and must survive a request round trip.
-        timing_fields = {"effective_mode", "expected_deferred_start_at"}
+        timing_fields = {
+            "effective_mode",
+            "expected_deferred_start_at",
+            "expected_running_period_end_at",
+        }
         return self.model_dump(exclude=timing_fields - self.model_fields_set)
 
 

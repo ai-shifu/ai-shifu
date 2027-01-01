@@ -440,7 +440,10 @@ of this change in place. There is no automated drain step.
   `package_deferred_start_at` is the queue tail.
   `package_running_period_end_at` is the end of the running period, so the
   dialog previews an immediate grant as ending on the later of that date and
-  the plan's own end.
+  the plan's own end. On submit the server compares the preview for the
+  selected mode only. It checks `expected_deferred_start_at` for a stacked
+  grant and `expected_running_period_end_at` for an immediate grant when
+  supplied. Replays still return the original result first.
 - Removed error codes: `server.billing.subscriptionPreorderAlreadyExists`,
   `subscriptionPreorderTargetInvalid`, `subscriptionUpgradeAmountInvalid`.
 - `subscription.next_product_bid` names the head of the plan queue on a

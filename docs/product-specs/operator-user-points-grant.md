@@ -139,9 +139,15 @@ the plan's own end.
 The dialog echoes `package_deferred_start_at` from bootstrap as
 `expected_deferred_start_at`. This is the end of the last plan the user
 already holds, the current period end when nothing waits, or an explicit
-null if there is no active subscription. If that value changed, the server
-returns `manualPlanGrantTimingChanged` (7129). Reopen the dialog to confirm
-the current dates. Older clients can omit the preview.
+null if there is no active subscription. The server checks this value for
+`after_current`, including the default request when there was no plan.
+For an immediate grant the dialog also echoes `package_running_period_end_at`
+as `expected_running_period_end_at` when the server provided it. Only this
+end affects the immediate preview. A reward added to the queue in the
+meantime leaves that preview valid. If the relevant date changed, the server
+returns `manualPlanGrantTimingChanged` (7129) before writing anything.
+Reopen the dialog to confirm the current dates. Older clients can omit
+the preview. An explicit null asserts that there was no running plan.
 
 If a response is lost, retry the unchanged request in the same dialog.
 The original request ID returns the original order and period even after

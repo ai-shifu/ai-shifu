@@ -805,6 +805,13 @@ export default function UserCreditGrantDialog({
           // Explicit null asserts that no plan existed at preview time.
           expected_deferred_start_at:
             bootstrapPayload?.package_deferred_start_at ?? null,
+          ...(packageTiming === 'immediate' &&
+          bootstrapPayload?.package_running_period_end_at !== undefined
+            ? {
+                expected_running_period_end_at:
+                  bootstrapPayload.package_running_period_end_at,
+              }
+            : {}),
           ...(deferredStart ? { effective_mode: packageTiming } : {}),
           note: packageFormState.note.trim(),
         };
