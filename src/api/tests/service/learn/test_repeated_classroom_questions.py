@@ -14,6 +14,7 @@ from flaskr.api import langfuse_markdownflow
 from flaskr.api.dictation import TranscriptionResult
 from flaskr.api.langfuse import MockClient
 from flaskr.dao.uow import unit_of_work
+from flaskr.service.common.models import ERROR_CODE
 from flaskr.service.learn import dictation
 from flaskr.service.learn.agent import lesson_entry
 from flaskr.service.learn.agent.models import LearnAgentSession
@@ -169,6 +170,31 @@ def test_dictate_remaining_questions_after_targeted_answer(
         assert learner.answers() == expected
         assert learner.upload(target)["code"] != 0
         assert redis.eval.call_count == send.call_count == uploads
+
+
+@pytest.mark.usefixtures("runtime_dependencies")
+def test_pending_native_answer_dictation_rejects_an_incompatible_session(
+    app: Flask, monkeypatch: pytest.MonkeyPatch, mock_redis_client: object
+) -> None:
+    """A still-open native question must not transcribe against an unusable session."""
+    course, send, redis = _dictation_lesson(app, monkeypatch, ("Same?",))
+    monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
+    learner = _DictationClassroom(app, course, course.user_bid)
+    learner.run()
+    pending = next(iter(learner.answers()))
+    send.return_value = TranscriptionResult("Draft")
+    assert learner.upload(pending)["data"] == {"text": "Draft"}
+    redis.eval.assert_called_once()
+    send.assert_called_once()
+
+    with app.app_context(), unit_of_work():
+        saved = LearnAgentSession.query.filter_by(user_bid=course.user_bid).one()
+        saved.pydantic_ai_version = "incompatible-version"
+
+    rejected = learner.upload(pending)
+    assert rejected["code"] == ERROR_CODE["server.common.paramsError"]
+    redis.eval.assert_called_once()
+    send.assert_called_once()
 
 
 @pytest.mark.usefixtures("runtime_dependencies")

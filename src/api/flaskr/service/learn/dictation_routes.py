@@ -64,12 +64,15 @@ def _require_answer_input(
     ):
         raise_param_error("anchor_element_bid")
 
-    if is_pending_lesson_answer(anchor):
-        return
-
-    # A partial answer creates a new block without reissuing the other controls.
-    # Validate the original ID against the same session used for submission.
+    # Pending history is enough for legacy controls that have no native session.
+    # Native controls still need the same session check used for submission.
     try:
+        session = load_agent_session(app, anchor.user_bid, anchor.outline_item_bid)
+        if session is None and is_pending_lesson_answer(anchor):
+            return
+
+        # A partial answer creates a new block without reissuing the other controls.
+        # Validate the original ID against the same session used for submission.
         target = pending_answer(
             user_bid=anchor.user_bid,
             shifu_bid=anchor.shifu_bid,
@@ -77,9 +80,7 @@ def _require_answer_input(
             progress_record_bid=anchor.progress_record_bid,
             element_bid=element_bid,
         )
-        target.validate(
-            load_agent_session(app, anchor.user_bid, anchor.outline_item_bid)
-        )
+        target.validate(session)
     except (RewindUnavailableError, StoredSessionUnusable):
         raise_param_error("anchor_element_bid")
 
