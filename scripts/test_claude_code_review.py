@@ -93,7 +93,7 @@ class ClaudeReviewTests(unittest.TestCase):
 
     def test_summary_names_refused_calls_without_printing_results(self) -> None:
         post = "mcp__github_inline_comment__create_inline_comment"
-        command = "git diff\n::error::injected"
+        command = "git diff\n::error::injected ##[error]injected"
         messages = [
             {"type": "system", "subtype": "init"},
             {
@@ -122,6 +122,9 @@ class ClaudeReviewTests(unittest.TestCase):
             },
         ]
         output = self.summarize(messages)
+        # The runner reads ::command:: at a line start and ##[command] anywhere.
+        assert "##[" not in output
+        assert all(line.startswith("{") for line in output.splitlines())
         summary, bash, read = [json.loads(line) for line in output.splitlines()]
         assert summary == {
             "tool_calls": {"Bash": 1, post: 1},
