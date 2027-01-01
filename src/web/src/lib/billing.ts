@@ -1,5 +1,5 @@
 import type {
-  BillingBucketCategory,
+  BillingCreditBalance,
   BillingBucketSourceType,
   BillingCheckoutResult,
   BillingLedgerEntryType,
@@ -133,8 +133,12 @@ const BILLING_STATUS_KEYS: Record<string, string> = {
   none: 'module.billing.status.none',
 };
 
-const BILLING_BUCKET_CATEGORY_KEYS: Record<BillingBucketCategory, string> = {
+const BILLING_BUCKET_CATEGORY_KEYS: Record<
+  BillingCreditBalance['category'],
+  string
+> = {
   subscription: 'module.billing.ledger.category.subscription',
+  gift: 'module.billing.ledger.category.gift',
   topup: 'module.billing.ledger.category.topup',
 };
 
@@ -263,13 +267,29 @@ export function formatBillingCredits(value: number, locale: string): string {
   return formatBillingNumber(value, locale);
 }
 
+export function formatBillingSidebarBalance(
+  value: number,
+  locale: string,
+): string {
+  // Keep the card compact without presenting a positive balance as zero.
+  if (value > 0 && value < 1) {
+    return `<${formatBillingNumber(1, locale)}`;
+  }
+  return formatBillingNumber(Math.floor(value), locale, {
+    maximumFractionDigits: 0,
+  });
+}
+
 export function formatBillingCreditBalance(
   value: number,
   locale = 'en-US',
 ): string {
-  const numeric = Number(value ?? 0);
-  const floored = Number.isFinite(numeric) ? Math.floor(numeric) : 0;
-  return formatBillingNumber(floored, locale, { maximumFractionDigits: 0 });
+  // The API already quantizes balances to the deployment's credit precision.
+  // Preserve meaningful digits up to the storage scale, including in totals.
+  return formatBillingNumber(value, locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 10,
+  });
 }
 
 export function formatBillingCreditAmount(value: number): string {
@@ -382,6 +402,13 @@ export function parseBillingDateValue(
   }
 
   return date;
+}
+
+export function isBillingPlanExpired(
+  subscription: BillingSubscription | null | undefined,
+): boolean {
+  const end = parseBillingDateValue(subscription?.current_period_end_at);
+  return subscription?.status === 'expired' || (!!end && end <= new Date());
 }
 
 export function formatBillingExpiryCountdown(
@@ -506,7 +533,7 @@ export function resolveBillingPlanValidityLabel(
 
 export function resolveBillingBucketCategoryLabel(
   t: BillingTranslator,
-  category: BillingBucketCategory,
+  category: BillingCreditBalance['category'],
 ): string {
   return t(BILLING_BUCKET_CATEGORY_KEYS[category]);
 }
@@ -873,6 +900,7 @@ export function registerBillingTranslationUsage(t: BillingTranslator): void {
     t('module.billing.entitlements.support.selfServe'),
     t('module.billing.ledger.bucketDescription'),
     t('module.billing.ledger.category.subscription'),
+    t('module.billing.ledger.category.gift'),
     t('module.billing.ledger.category.topup'),
     t('module.billing.ledger.entryType.adjustment'),
     t('module.billing.ledger.entryType.consume'),

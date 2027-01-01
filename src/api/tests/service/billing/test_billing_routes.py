@@ -820,6 +820,150 @@ class TestBillingRoutes:
         assert bucket_payload["data"]["items"][2]["credit_asset_kind"] == "pack_credits"
         assert bucket_payload["data"]["items"][2]["source_bid"] == "topup-1"
 
+    def test_overview_separates_independent_grants_and_frozen_packs(
+        self, billing_test_client: object
+    ) -> None:
+        app = billing_test_client.application
+        with app.app_context():
+            subscription = BillingSubscription.query.filter_by(
+                subscription_bid="sub-1"
+            ).one()
+            subscription.current_period_end_at = datetime(2026, 4, 5)
+            gift = CreditWalletBucket.query.filter_by(
+                wallet_bucket_bid="bucket-free"
+            ).one()
+            gift.bucket_category = CREDIT_BUCKET_CATEGORY_SUBSCRIPTION
+            gift.source_type = CREDIT_SOURCE_TYPE_MANUAL
+            gift.available_credits = Decimal("0.25")
+            pack = CreditWalletBucket.query.filter_by(
+                wallet_bucket_bid="bucket-topup"
+            ).one()
+            pack.effective_to = subscription.current_period_end_at
+            dao.db.session.commit()
+
+        overview = billing_test_client.get("/api/billing/overview").get_json()["data"]
+        assert overview["wallet"]["available_credits"] == 0.25
+        assert overview["credit_balances"] == [
+            {
+                "category": "gift",
+                "amount": 0.25,
+                "effective_to": "2026-04-10T00:00:00Z",
+                "status": "available",
+            },
+            {
+                "category": "topup",
+                "amount": 20,
+                "effective_to": None,
+                "status": "frozen",
+            },
+        ]
+
+        with app.app_context():
+            subscription = BillingSubscription.query.filter_by(
+                subscription_bid="sub-1"
+            ).one()
+            subscription.current_period_end_at = datetime(2026, 5, 1)
+            dao.db.session.commit()
+        overview = billing_test_client.get("/api/billing/overview").get_json()["data"]
+        assert overview["wallet"]["available_credits"] == 80.75
+        assert overview["credit_balances"][-1]["status"] == "unavailable"
+
+    def test_overview_keeps_gifts_separate_and_ignores_future_packs(
+        self, billing_test_client: object
+    ) -> None:
+        with billing_test_client.application.app_context():
+            gift = CreditWalletBucket.query.filter_by(
+                wallet_bucket_bid="bucket-free"
+            ).one()
+            gift.effective_to = datetime(2026, 5, 1)
+            dao.db.session.commit()
+        overview = billing_test_client.get("/api/billing/overview").get_json()["data"]
+        assert overview["credit_balances"] == [
+            {
+                "category": "subscription",
+                "amount": 80.5,
+                "effective_to": "2026-05-01T00:00:00Z",
+                "status": "available",
+            },
+            {
+                "category": "gift",
+                "amount": 20,
+                "effective_to": "2026-05-01T00:00:00Z",
+                "status": "available",
+            },
+            {
+                "category": "topup",
+                "amount": 20,
+                "effective_to": None,
+                "status": "available",
+            },
+        ]
+        with billing_test_client.application.app_context():
+            pack = CreditWalletBucket.query.filter_by(
+                wallet_bucket_bid="bucket-topup"
+            ).one()
+            pack.effective_from = datetime(2026, 5, 1)
+            gift = CreditWalletBucket.query.filter_by(
+                wallet_bucket_bid="bucket-free"
+            ).one()
+            gift.effective_to = datetime(2026, 4, 6, 12)
+            dao.db.session.commit()
+        overview = billing_test_client.get("/api/billing/overview").get_json()["data"]
+        assert overview["wallet"]["available_credits"] == 80.5
+        assert [row["category"] for row in overview["credit_balances"]] == [
+            "subscription"
+        ]
+
+    def test_overview_groups_only_matching_expiries_and_keeps_pack_bonuses(
+        self, billing_test_client: object
+    ) -> None:
+        with billing_test_client.application.app_context():
+            for name, expiry, amount in (
+                ("undated", None, "2"),
+                ("later", datetime(2026, 4, 12), "3"),
+                ("same", datetime(2026, 4, 10), "0.25"),
+                ("empty", datetime(2026, 4, 11), "0"),
+            ):
+                dao.db.session.add(
+                    CreditWalletBucket(
+                        wallet_bucket_bid=f"bucket-{name}",
+                        wallet_bid="wallet-1",
+                        creator_bid="creator-1",
+                        bucket_category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
+                        source_type=CREDIT_SOURCE_TYPE_MANUAL,
+                        source_bid=name,
+                        priority=20,
+                        original_credits=Decimal(amount),
+                        available_credits=Decimal(amount),
+                        effective_from=datetime(2026, 4, 1),
+                        effective_to=expiry,
+                        status=CREDIT_BUCKET_STATUS_ACTIVE,
+                    )
+                )
+            pack = CreditWalletBucket.query.filter_by(
+                wallet_bucket_bid="bucket-topup"
+            ).one()
+            pack.source_type = CREDIT_SOURCE_TYPE_CAMPAIGN_BONUS
+            pack.reserved_credits = Decimal("1.25")
+            pack.available_credits = Decimal("18.75")
+            dao.db.session.commit()
+
+        overview = billing_test_client.get("/api/billing/overview").get_json()["data"]
+        rows = overview["credit_balances"]
+        assert [
+            (row["category"], row["amount"], row["effective_to"]) for row in rows
+        ] == [
+            ("subscription", 80.5, "2026-05-01T00:00:00Z"),
+            ("gift", 20.25, "2026-04-10T00:00:00Z"),
+            ("gift", 3, "2026-04-12T00:00:00Z"),
+            ("gift", 2, None),
+            ("topup", 18.75, None),
+        ]
+        assert overview["wallet"]["reserved_credits"] == 1.25
+        assert overview["wallet"]["available_credits"] == sum(
+            row["amount"] for row in rows
+        )
+
     def test_overview_preserves_name_for_inactive_subscribed_product(
         self, billing_test_client: object
     ) -> None:

@@ -647,6 +647,8 @@
       "upgradeNow": "Cambiar a un plan superior"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "Caduca con el plan",
+    "frozenPack": "Congelado",
     "subscription": {
       "accessUntil": "Acceso hasta",
       "autoRenew": "Renovación automática",
@@ -673,9 +675,10 @@
       "validUntil": "Válido hasta"
     },
     "topupAvailabilityLabel": "Sin caducidad",
-    "topupAvailabilityTooltip": "Se requiere una suscripción activa para usar paquetes de crédito.",
-    "totalCreditsDescription": "Los créditos del plan se utilizan primero, luego los paquetes de crédito.",
-    "totalCreditsLabel": "Saldo",
+    "topupAvailabilityTooltip": "Los paquetes de créditos no caducan. Para usarlos se necesita un plan activo.",
+    "totalCreditsDescription": "Los créditos del plan y de regalo se usan por orden de caducidad. Los paquetes de créditos se usan al final.",
+    "totalCreditsLabel": "Créditos disponibles",
+    "unavailablePack": "No disponible",
     "usageTable": {
       "columns": {
         "scene": "Concepto de consumo"
@@ -763,6 +766,7 @@
   "ledger": {
     "bucketDescription": "Consulta los lotes de créditos según su origen, el saldo restante y el orden en que se consumirán.",
     "category": {
+      "gift": "Créditos de regalo",
       "subscription": "Créditos del plan",
       "topup": "Paquete de créditos"
     },
@@ -779,7 +783,7 @@
       "release": "Liberación"
     },
     "loadError": "No se han podido cargar los lotes de créditos de la cuenta. Actualiza la página y vuelve a intentarlo.",
-    "neverExpires": "Sigue el vencimiento de los créditos del plan",
+    "neverExpires": "Sin caducidad",
     "pagination": {
       "page": "Página {page} de {pageCount} · {total} movimientos"
     },
@@ -1068,16 +1072,19 @@
     "dailyBalanceTitle": "Saldo diario",
     "dailyTitle": "Plan diario",
     "description": "Revise su plan, créditos y las próximas acciones de facturación.",
-    "expired": "Caducado",
-    "expiresInDays": "Caduca en {days} días",
+    "expired": "Plan caducado",
+    "expiresInDays": "El plan caduca en {days, plural, one {# día} other {# días}}",
+    "frozenPack": "Paquete congelado",
     "monthlyBalanceTitle": "Saldo mensual",
     "monthlyTitle": "Plan mensual",
-    "nonMemberBalanceTitle": "Saldo de créditos",
+    "nonMemberBalanceTitle": "Disponibles",
     "nonMemberTitle": "Sin suscripción",
     "placeholderValue": "--",
+    "renewCta": "Renovar",
     "subscriptionPending": "Próximamente",
     "subscriptionStatusLabel": "Suscripción",
     "summaryTitle": "Créditos",
+    "unavailablePack": "Paquete no disponible",
     "upgradeCta": "Cambiar a un plan superior",
     "usageCta": "Ver detalles",
     "yearlyBalanceTitle": "Saldo anual",

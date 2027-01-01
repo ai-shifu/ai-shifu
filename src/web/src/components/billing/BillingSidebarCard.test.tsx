@@ -2,6 +2,7 @@ import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { BillingSidebarCard } from './BillingSidebarCard';
+import type { CreatorBillingOverview } from '@/types/billing';
 
 const mockTrackEvent = jest.fn();
 const mockNavigationContinuation = jest.fn();
@@ -9,6 +10,7 @@ const mockNavigationContinuation = jest.fn();
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,
+    i18n: { language: 'en-US' },
   }),
 }));
 
@@ -72,6 +74,92 @@ describe('BillingSidebarCard', () => {
       name: 'module.billing.sidebar.summaryTitle module.billing.sidebar.upgradeCta',
     });
   };
+
+  test('shows whole credits and distinguishes a small frozen pack from zero', () => {
+    const overview = {
+      wallet: { available_credits: 1234.99 },
+      credit_balances: [
+        {
+          category: 'topup',
+          amount: 0.25,
+          status: 'frozen',
+          effective_to: null,
+        },
+      ],
+    } as CreatorBillingOverview;
+    render(<BillingSidebarCard overview={overview} />);
+    expect(
+      screen.getByTestId('admin-billing-sidebar-balance'),
+    ).toHaveTextContent(/^1,234$/);
+    expect(screen.getByText('<1')).toBeVisible();
+  });
+
+  test('distinguishes an available fraction from a frozen pack and updates after renewal', () => {
+    const overview = {
+      wallet: { available_credits: 0.25 },
+      subscription: {
+        status: 'expired',
+        current_period_end_at: '2020-01-01T00:00:00Z',
+      },
+      credit_balances: [
+        {
+          category: 'gift',
+          amount: 0.25,
+          status: 'available',
+          effective_to: null,
+        },
+        {
+          category: 'topup',
+          amount: 42.75,
+          status: 'frozen',
+          effective_to: null,
+        },
+      ],
+    } as CreatorBillingOverview;
+    const { rerender } = render(<BillingSidebarCard overview={overview} />);
+    expect(
+      screen.getByTestId('admin-billing-sidebar-balance'),
+    ).toHaveTextContent(/^<1$/);
+    expect(
+      screen.getByText('module.billing.sidebar.frozenPack'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(
+      screen.getByText('module.billing.sidebar.expired'),
+    ).toBeInTheDocument();
+    const renew = screen.getByRole('link', {
+      name: 'module.billing.sidebar.summaryTitle module.billing.sidebar.renewCta',
+    });
+    expect(renew).toHaveAttribute('href', '/admin/billing?tab=packages');
+    fireEvent.click(renew);
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['creator_billing_sidebar_packages_click', {}],
+    ]);
+    rerender(
+      <BillingSidebarCard
+        overview={{
+          ...overview,
+          subscription: {
+            ...overview.subscription!,
+            status: 'active',
+            current_period_end_at: '2099-01-01T00:00:00Z',
+          },
+          wallet: { ...overview.wallet, available_credits: 43 },
+          credit_balances: overview.credit_balances?.map(row => ({
+            ...row,
+            status: 'available',
+          })),
+        }}
+      />,
+    );
+    expect(
+      screen.getByTestId('admin-billing-sidebar-balance'),
+    ).toHaveTextContent(/^43$/);
+    expect(screen.queryByText('module.billing.sidebar.frozenPack')).toBeNull();
+    expect(
+      screen.getByText('module.billing.sidebar.upgradeCta'),
+    ).toBeInTheDocument();
+  });
 
   test('tracks one privacy-safe event for a primary packages activation', () => {
     const packagesLink = renderCard();

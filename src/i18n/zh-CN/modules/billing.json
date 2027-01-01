@@ -647,6 +647,8 @@
       "upgradeNow": "立即升级"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "随套餐到期",
+    "frozenPack": "已冻结",
     "subscription": {
       "accessUntil": "可使用至",
       "autoRenew": "自动续订",
@@ -672,10 +674,11 @@
       "creditType": "类型",
       "validUntil": "有效期至"
     },
-    "topupAvailabilityLabel": "无限期",
-    "topupAvailabilityTooltip": "需开通任一有效套餐后才可使用",
-    "totalCreditsDescription": "优先使用套餐积分，再使用积分包",
-    "totalCreditsLabel": "余额",
+    "topupAvailabilityLabel": "永不过期",
+    "topupAvailabilityTooltip": "积分包不会过期，套餐生效后可继续使用。",
+    "totalCreditsDescription": "套餐积分和赠送积分按到期先后扣除，最后使用积分包。",
+    "totalCreditsLabel": "当前可用积分",
+    "unavailablePack": "暂不可用",
     "usageTable": {
       "columns": {
         "scene": "消耗项"
@@ -763,6 +766,7 @@
   "ledger": {
     "bucketDescription": "查看积分来源积分桶、当前余额，以及后续实际扣减时会采用的顺序。",
     "category": {
+      "gift": "赠送积分",
       "subscription": "套餐积分",
       "topup": "积分包"
     },
@@ -779,7 +783,7 @@
       "release": "释放"
     },
     "loadError": "积分来源读取失败，请刷新后重试。",
-    "neverExpires": "跟随套餐积分的有效期",
+    "neverExpires": "永不过期",
     "pagination": {
       "page": "第 {page} / {pageCount} 页，共 {total} 条账本"
     },
@@ -1068,16 +1072,19 @@
     "dailyBalanceTitle": "日套餐余额",
     "dailyTitle": "日订阅",
     "description": "查看会员状态、积分余额与后续账务动作。",
-    "expired": "已到期",
-    "expiresInDays": "{days} 天后到期",
+    "expired": "套餐已到期",
+    "expiresInDays": "套餐 {days} 天后到期",
+    "frozenPack": "积分包已冻结",
     "monthlyBalanceTitle": "月套餐余额",
     "monthlyTitle": "月订阅",
-    "nonMemberBalanceTitle": "积分余额",
+    "nonMemberBalanceTitle": "当前可用",
     "nonMemberTitle": "非会员",
     "placeholderValue": "--",
+    "renewCta": "续订",
     "subscriptionPending": "即将开放",
     "subscriptionStatusLabel": "订阅状态",
     "summaryTitle": "积分",
+    "unavailablePack": "积分包暂不可用",
     "upgradeCta": "升级",
     "usageCta": "查看详情",
     "yearlyBalanceTitle": "年套餐余额",

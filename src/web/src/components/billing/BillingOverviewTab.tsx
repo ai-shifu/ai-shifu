@@ -190,7 +190,7 @@ export function BillingOverviewTab({
           ...currentOverview,
           subscription: nextSubscription,
         };
-      }, false);
+      }, true);
 
       toast({
         title:

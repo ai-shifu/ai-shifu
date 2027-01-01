@@ -466,9 +466,17 @@ export type BillingTrialWelcomeAckResult = {
   acknowledged_at: string | null;
 };
 
+export type BillingCreditBalance = {
+  category: BillingBucketCategory | 'gift';
+  amount: number;
+  status: 'available' | 'frozen' | 'unavailable';
+  effective_to: string | null;
+};
+
 export type CreatorBillingOverview = {
   creator_bid: string;
   wallet: BillingWalletSnapshot;
+  credit_balances?: BillingCreditBalance[];
   subscription: BillingSubscription | null;
   billing_alerts: BillingAlert[];
   trial_offer: BillingTrialOffer;

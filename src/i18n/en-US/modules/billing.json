@@ -647,6 +647,8 @@
       "upgradeNow": "Upgrade now"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "Expires with the plan",
+    "frozenPack": "Frozen",
     "subscription": {
       "accessUntil": "Access until",
       "autoRenew": "Auto-renewal on",
@@ -672,10 +674,11 @@
       "creditType": "Type",
       "validUntil": "Valid until"
     },
-    "topupAvailabilityLabel": "No expiration",
-    "topupAvailabilityTooltip": "An active subscription is required to use credit packs.",
-    "totalCreditsDescription": "Plan credits are used first, then credit packs.",
-    "totalCreditsLabel": "Balance",
+    "topupAvailabilityLabel": "Never expires",
+    "topupAvailabilityTooltip": "Credit packs never expire. You need an active plan to use them.",
+    "totalCreditsDescription": "Plan and gift credits are used in order of expiry. Credit packs are used last.",
+    "totalCreditsLabel": "Available credits",
+    "unavailablePack": "Unavailable",
     "usageTable": {
       "columns": {
         "scene": "Usage item"
@@ -763,6 +766,7 @@
   "ledger": {
     "bucketDescription": "Review source buckets, remaining balances, and the order they will be consumed.",
     "category": {
+      "gift": "Gift credits",
       "subscription": "Plan credits",
       "topup": "Credit pack"
     },
@@ -779,7 +783,7 @@
       "release": "Release"
     },
     "loadError": "Account credit bucket data could not be loaded. Refresh and try again.",
-    "neverExpires": "Follows plan credits expiry",
+    "neverExpires": "Never expires",
     "pagination": {
       "page": "Page {page} / {pageCount} · {total} entries"
     },
@@ -1068,16 +1072,19 @@
     "dailyBalanceTitle": "Daily balance",
     "dailyTitle": "Daily plan",
     "description": "Review your plan, credits, and upcoming billing actions.",
-    "expired": "Expired",
-    "expiresInDays": "Expires in {days} days",
+    "expired": "Plan expired",
+    "expiresInDays": "Plan expires in {days, plural, one {# day} other {# days}}",
+    "frozenPack": "Frozen pack",
     "monthlyBalanceTitle": "Monthly balance",
     "monthlyTitle": "Monthly plan",
-    "nonMemberBalanceTitle": "Credit balance",
+    "nonMemberBalanceTitle": "Available",
     "nonMemberTitle": "Non-member",
     "placeholderValue": "--",
+    "renewCta": "Renew",
     "subscriptionPending": "Coming soon",
     "subscriptionStatusLabel": "Subscription",
     "summaryTitle": "Credits",
+    "unavailablePack": "Unavailable pack",
     "upgradeCta": "Upgrade",
     "usageCta": "View details",
     "yearlyBalanceTitle": "Yearly balance",

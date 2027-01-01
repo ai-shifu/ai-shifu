@@ -804,12 +804,23 @@ def _is_matching_expire_ledger_for_bucket(
     )
 
 
-def calculate_credit_wallet_snapshot_values(
+@dataclass(slots=True, frozen=True)
+class CreditWalletSnapshot:
+    """Keep the spendable total and its underlying eligibility decisions together."""
+
+    available_credits: Decimal
+    reserved_credits: Decimal
+    has_active_subscription: bool
+    available_buckets: list[CreditWalletBucket]
+    unavailable_buckets: list[CreditWalletBucket]
+
+
+def load_credit_wallet_snapshot(
     wallet: CreditWallet,
     *,
     snapshot_at: datetime | None = None,
-) -> tuple[Decimal, Decimal]:
-    """Calculate wallet balances without mutating the ORM wallet row."""
+) -> CreditWalletSnapshot:
+    """Read the wallet once and partition started, positive balances at one instant."""
     resolved_snapshot_at = snapshot_at or now_utc()
     rows = (
         CreditWalletBucket.query.filter(
@@ -826,33 +837,53 @@ def calculate_credit_wallet_snapshot_values(
         )
         is not None
     )
-    current_consumable_rows = [
-        row
-        for row in rows
-        if int(row.status or 0) == CREDIT_BUCKET_STATUS_ACTIVE
-        and _to_decimal(row.available_credits) > _ZERO
-        and (row.effective_from is None or row.effective_from <= resolved_snapshot_at)
-        and (row.effective_to is None or row.effective_to > resolved_snapshot_at)
-        and (
+    available_buckets = []
+    unavailable_buckets = []
+    for row in rows:
+        if (
+            int(row.status or 0) != CREDIT_BUCKET_STATUS_ACTIVE
+            or _to_decimal(row.available_credits) <= _ZERO
+            or (
+                row.effective_from is not None
+                and row.effective_from > resolved_snapshot_at
+            )
+        ):
+            continue
+        if (row.effective_to is None or row.effective_to > resolved_snapshot_at) and (
             has_active_subscription
             or not wallet_bucket_requires_active_subscription(
                 row,
                 load_order_type=load_billing_order_type_by_bid,
             )
-        )
-    ]
+        ):
+            available_buckets.append(row)
+        else:
+            unavailable_buckets.append(row)
     available_credits = sum(
-        (_to_decimal(row.available_credits) for row in current_consumable_rows),
+        (_to_decimal(row.available_credits) for row in available_buckets),
         start=_ZERO,
     )
     reserved_credits = sum(
         (_to_decimal(row.reserved_credits) for row in rows),
         start=_ZERO,
     )
-    return (
-        _quantize_credit_amount(available_credits),
-        _quantize_credit_amount(reserved_credits),
+    return CreditWalletSnapshot(
+        available_credits=_quantize_credit_amount(available_credits),
+        reserved_credits=_quantize_credit_amount(reserved_credits),
+        has_active_subscription=has_active_subscription,
+        available_buckets=available_buckets,
+        unavailable_buckets=unavailable_buckets,
     )
+
+
+def calculate_credit_wallet_snapshot_values(
+    wallet: CreditWallet,
+    *,
+    snapshot_at: datetime | None = None,
+) -> tuple[Decimal, Decimal]:
+    """Calculate wallet balances without mutating the ORM wallet row."""
+    snapshot = load_credit_wallet_snapshot(wallet, snapshot_at=snapshot_at)
+    return snapshot.available_credits, snapshot.reserved_credits
 
 
 def refresh_credit_wallet_snapshot(

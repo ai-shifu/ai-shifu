@@ -647,6 +647,8 @@
       "upgradeNow": "Mettre à niveau"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "Expire avec le forfait",
+    "frozenPack": "Gelé",
     "subscription": {
       "accessUntil": "Accès jusqu’au",
       "autoRenew": "Renouvellement automatique activé",
@@ -672,10 +674,11 @@
       "creditType": "Type",
       "validUntil": "Valide jusqu’au"
     },
-    "topupAvailabilityLabel": "Aucune expiration",
-    "topupAvailabilityTooltip": "Un abonnement actif est requis pour utiliser les packs de crédits.",
-    "totalCreditsDescription": "Les crédits du forfait sont utilisés en premier, puis les packs de crédits.",
-    "totalCreditsLabel": "Solde",
+    "topupAvailabilityLabel": "Sans expiration",
+    "topupAvailabilityTooltip": "Les packs de crédits n’expirent jamais. Un forfait actif est nécessaire pour les utiliser.",
+    "totalCreditsDescription": "Les crédits du forfait et les crédits offerts sont utilisés par ordre d’expiration. Les packs sont utilisés en dernier.",
+    "totalCreditsLabel": "Crédits disponibles",
+    "unavailablePack": "Indisponible",
     "usageTable": {
       "columns": {
         "scene": "Élément d’utilisation"
@@ -763,6 +766,7 @@
   "ledger": {
     "bucketDescription": "Consulter les réserves de crédits, les soldes restants et l’ordre de consommation.",
     "category": {
+      "gift": "Crédits offerts",
       "subscription": "Crédits du forfait",
       "topup": "Pack de crédits"
     },
@@ -779,7 +783,7 @@
       "release": "Libérer"
     },
     "loadError": "Impossible de charger les réserves de crédits du compte. Actualisez et réessayez.",
-    "neverExpires": "Suit l’expiration des crédits du forfait",
+    "neverExpires": "Sans expiration",
     "pagination": {
       "page": "Page {page} / {pageCount} · {total} écritures"
     },
@@ -1068,16 +1072,19 @@
     "dailyBalanceTitle": "Solde quotidien",
     "dailyTitle": "Forfait quotidien",
     "description": "Consulter votre forfait, vos crédits et les prochaines actions de facturation.",
-    "expired": "Expiré",
-    "expiresInDays": "Expire dans {days} jours",
+    "expired": "Forfait expiré",
+    "expiresInDays": "Le forfait expire dans {days, plural, one {# jour} other {# jours}}",
+    "frozenPack": "Pack gelé",
     "monthlyBalanceTitle": "Solde mensuel",
     "monthlyTitle": "Forfait mensuel",
-    "nonMemberBalanceTitle": "Solde de crédits",
+    "nonMemberBalanceTitle": "Disponibles",
     "nonMemberTitle": "Non membre",
     "placeholderValue": "--",
+    "renewCta": "Renouveler",
     "subscriptionPending": "Bientôt disponible",
     "subscriptionStatusLabel": "Abonnement",
     "summaryTitle": "Crédits",
+    "unavailablePack": "Pack indisponible",
     "upgradeCta": "Mettre à niveau",
     "usageCta": "Voir les détails",
     "yearlyBalanceTitle": "Solde annuel",

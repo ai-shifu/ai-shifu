@@ -647,6 +647,8 @@
       "upgradeNow": "الترقية الآن"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "تنتهي بانتهاء الباقة",
+    "frozenPack": "مجمّدة",
     "subscription": {
       "accessUntil": "متاح حتى",
       "autoRenew": "التجديد التلقائي مفعّل",
@@ -672,10 +674,11 @@
       "creditType": "النوع",
       "validUntil": "صالح حتى"
     },
-    "topupAvailabilityLabel": "غير محدود المدة",
-    "topupAvailabilityTooltip": "لا يمكن استخدامه إلا بعد تفعيل أي باقة سارية",
-    "totalCreditsDescription": "تُستخدم أرصدة الباقة أولًا، ثم حزمة الأرصدة",
-    "totalCreditsLabel": "الرصيد",
+    "topupAvailabilityLabel": "بلا تاريخ انتهاء",
+    "topupAvailabilityTooltip": "لا تنتهي صلاحية حزم الأرصدة. تحتاج إلى باقة سارية لاستخدامها.",
+    "totalCreditsDescription": "تُستخدم أرصدة الباقة والهدايا حسب الأقرب انتهاءً، ثم تُستخدم حزم الأرصدة أخيرًا.",
+    "totalCreditsLabel": "الأرصدة المتاحة الآن",
+    "unavailablePack": "غير متاحة",
     "usageTable": {
       "columns": {
         "scene": "عنصر الاستهلاك"
@@ -763,6 +766,7 @@
   "ledger": {
     "bucketDescription": "اعرض دفعات مصدر الأرصدة ورصيدها الحالي وترتيب استخدامها عند الخصم الفعلي لاحقًا.",
     "category": {
+      "gift": "أرصدة هدايا",
       "subscription": "أرصدة الباقة",
       "topup": "حزمة الأرصدة"
     },
@@ -779,7 +783,7 @@
       "release": "تحرير"
     },
     "loadError": "فشل تحميل مصدر الأرصدة، يرجى التحديث والمحاولة مرة أخرى.",
-    "neverExpires": "تتبع صلاحية أرصدة الباقة",
+    "neverExpires": "بلا تاريخ انتهاء",
     "pagination": {
       "page": "الصفحة {page} / {pageCount}، إجمالي {total} من سجلات دفتر الحسابات"
     },
@@ -1068,16 +1072,19 @@
     "dailyBalanceTitle": "رصيد الباقة اليومية",
     "dailyTitle": "اشتراك يومي",
     "description": "اعرض حالة العضوية ورصيد الأرصدة والإجراءات المالية اللاحقة.",
-    "expired": "منتهية",
-    "expiresInDays": "{days, plural, zero {تنتهي اليوم} one {تنتهي بعد يوم واحد} two {تنتهي بعد يومين} few {تنتهي بعد # أيام} many {تنتهي بعد # يومًا} other {تنتهي بعد # يوم}}",
+    "expired": "انتهت صلاحية الباقة",
+    "expiresInDays": "{days, plural, zero {تنتهي الباقة اليوم} one {تنتهي الباقة بعد يوم واحد} two {تنتهي الباقة بعد يومين} few {تنتهي الباقة بعد # أيام} many {تنتهي الباقة بعد # يومًا} other {تنتهي الباقة بعد # يوم}}",
+    "frozenPack": "حزمة مجمّدة",
     "monthlyBalanceTitle": "رصيد الباقة الشهرية",
     "monthlyTitle": "اشتراك شهري",
-    "nonMemberBalanceTitle": "رصيد الأرصدة",
+    "nonMemberBalanceTitle": "المتاح الآن",
     "nonMemberTitle": "غير عضو",
     "placeholderValue": "--",
+    "renewCta": "تجديد",
     "subscriptionPending": "متاحة قريبًا",
     "subscriptionStatusLabel": "حالة الاشتراك",
     "summaryTitle": "الأرصدة",
+    "unavailablePack": "حزمة غير متاحة",
     "upgradeCta": "ترقية",
     "usageCta": "عرض التفاصيل",
     "yearlyBalanceTitle": "رصيد الباقة السنوية",

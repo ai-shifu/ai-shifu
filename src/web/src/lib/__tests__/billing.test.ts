@@ -6,6 +6,7 @@ import {
   formatBillingNumber,
   formatBillingPlanInterval,
   formatBillingPrice,
+  formatBillingSidebarBalance,
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
   extractBillingQrCode,
@@ -162,19 +163,35 @@ describe('formatBillingCredits', () => {
   });
 });
 
+describe('formatBillingSidebarBalance', () => {
+  test('reserves zero for an empty balance and floors whole credits', () => {
+    expect(formatBillingSidebarBalance(0, 'zh-CN')).toBe('0');
+    expect(formatBillingSidebarBalance(0.0000000001, 'zh-CN')).toBe('<1');
+    expect(formatBillingSidebarBalance(0.9999999999, 'zh-CN')).toBe('<1');
+    expect(formatBillingSidebarBalance(1, 'zh-CN')).toBe('1');
+    expect(formatBillingSidebarBalance(1.99, 'zh-CN')).toBe('1');
+    expect(formatBillingSidebarBalance(32277.76, 'fr-FR')).toBe('32 277');
+  });
+});
+
 describe('formatBillingCreditBalance', () => {
-  test('floors fractional balances to integers and keeps thousands separators', () => {
-    expect(formatBillingCreditBalance(5)).toBe('5');
-    expect(formatBillingCreditBalance(1.25)).toBe('1');
-    expect(formatBillingCreditBalance(1.99)).toBe('1');
-    expect(formatBillingCreditBalance(10000)).toBe('10,000');
-    expect(formatBillingCreditBalance(32277.76)).toBe('32,277');
-    expect(formatBillingCreditBalance(32277.76, 'fr-FR')).toBe('32 277');
+  test('matches the detail rows for fractional balances and locale separators', () => {
+    expect(formatBillingCreditBalance(5)).toBe('5.00');
+    expect(formatBillingCreditBalance(0.25)).toBe('0.25');
+    expect(formatBillingCreditBalance(0.0025)).toBe('0.0025');
+    expect(formatBillingCreditBalance(0.996)).toBe('0.996');
+    expect(formatBillingCreditBalance(9.999, 'fr-FR')).toBe('9,999');
+    expect(formatBillingCreditBalance(1.0000000001)).toBe('1.0000000001');
+    expect(formatBillingCreditBalance(0.1 + 0.2)).toBe('0.30');
+    expect(formatBillingCreditBalance(1.99)).toBe('1.99');
+    expect(formatBillingCreditBalance(10000)).toBe('10,000.00');
+    expect(formatBillingCreditBalance(32277.76)).toBe('32,277.76');
+    expect(formatBillingCreditBalance(32277.76, 'fr-FR')).toBe('32 277,76');
   });
 
   test('falls back to zero for non-finite or nullish input', () => {
-    expect(formatBillingCreditBalance(NaN)).toBe('0');
-    expect(formatBillingCreditBalance(Number.POSITIVE_INFINITY)).toBe('0');
+    expect(formatBillingCreditBalance(NaN)).toBe('0.00');
+    expect(formatBillingCreditBalance(Number.POSITIVE_INFINITY)).toBe('0.00');
   });
 });
 
