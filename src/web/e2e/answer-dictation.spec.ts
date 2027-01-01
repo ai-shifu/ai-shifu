@@ -12,7 +12,7 @@ const record = {
   element_bid: 'fixture-interaction',
   generated_block_bid: 'fixture-block',
   content: '?[%{{fixture_answer}}...Write a sample answer]',
-  is_dictation_anchor: true,
+  is_current_attempt: true,
   is_marker: true,
   is_new: false,
   is_renderable: true,
@@ -411,7 +411,7 @@ test('answered, inactive and older questions do not offer dictation', async ({
       {
         ...record,
         element_bid: 'inactive-interaction',
-        is_dictation_anchor: false,
+        is_current_attempt: false,
         content: '?[%{{inactive}}...Inactive answer]',
       },
     ],

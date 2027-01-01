@@ -380,7 +380,7 @@ def test_agent_turn_always_closes_its_trace_with_the_actual_outcome(
     preview_mode: bool,
     learning_mode: str | None,
 ) -> None:
-    monkeypatch.setattr(entry, "_resolve_ordinary_lesson", lambda *_a, **_k: None)
+    monkeypatch.setattr(entry, "resolve_ordinary_lesson", lambda *_a, **_k: None)
     settings = LLMSettings(
         model="2",
         temperature=0.25,
@@ -535,7 +535,7 @@ def test_agent_turn_always_closes_its_trace_with_the_actual_outcome(
 
 def _entry_with_runner(monkeypatch: object) -> Mock:
     """Stub everything around the turn and return the mock standing in for the turn itself."""
-    monkeypatch.setattr(entry, "_resolve_ordinary_lesson", lambda *_a, **_k: None)
+    monkeypatch.setattr(entry, "resolve_ordinary_lesson", lambda *_a, **_k: None)
     settings = LLMSettings(model="2", temperature=0.25, usage_metadata={})
     monkeypatch.setattr(
         entry, "_resolve", lambda *_a, **_kw: ("script", "", settings, 41, False)

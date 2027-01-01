@@ -12,7 +12,7 @@ const record = {
   element_bid: 'fixture-content',
   generated_block_bid: 'fixture-block',
   content: 'Teaching content',
-  is_dictation_anchor: true,
+  is_current_attempt: true,
   is_marker: true,
   is_new: false,
   is_renderable: true,

@@ -70,7 +70,6 @@ export interface AskBlockProps {
   className?: string;
   isExpanded?: boolean;
   readonlyHistory?: boolean;
-  hasDictationAnchor?: boolean;
   printMode?: boolean;
   forceDesktopSlidePanel?: boolean;
   shifu_bid: string;
@@ -92,7 +91,6 @@ export default function AskBlock({
   className,
   isExpanded = undefined,
   readonlyHistory = false,
-  hasDictationAnchor = false,
   printMode = false,
   forceDesktopSlidePanel = false,
   shifu_bid,
@@ -1032,7 +1030,6 @@ export default function AskBlock({
             }}
             mobile={mobileStyle}
             dictateButton={
-              hasDictationAnchor &&
               liveVoice.readiness === 'ready' &&
               liveVoice.state === 'ended' &&
               !liveVoice.microphonePending &&
@@ -1076,7 +1073,7 @@ export default function AskBlock({
             inputKey={askTargetKey}
             onValueChange={editDraft}
             renderInputActions={
-              hasDictationAnchor && !isLive
+              !isLive
                 ? input => (
                     <DictationInputAction
                       {...input}

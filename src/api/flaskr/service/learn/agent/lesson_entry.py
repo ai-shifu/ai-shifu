@@ -40,7 +40,12 @@ from flaskr.service.learn.agent.run_agent import (
     lesson_usage_scene,
     run_agent_lesson,
 )
-from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
+from flaskr.service.learn.agent.session_store import (
+    StoredSessionUnusable,
+    load_agent_session,
+    stage_lesson_attempt_source,
+)
+from flaskr.service.learn.elements.history import is_pending_legacy_answer
 from flaskr.service.learn.exceptions import PaidError
 from flaskr.service.learn.llmsetting import LLMSettings
 from flaskr.service.memory.api import COURSE_REFERENCE_PREFIX, SHARED_ANSWER_PREFIX
@@ -63,6 +68,7 @@ if TYPE_CHECKING:
     from flaskr.service.learn.agent.debug_session import DebugSessionStore
     from flaskr.service.learn.agent.lesson_source import ResolvedLessonSource
     from flaskr.service.learn.learn_dtos import RunMarkdownFlowDTO
+    from flaskr.service.learn.models import LearnGeneratedElement
 
 
 class DiscardedTurnError(AppError):
@@ -307,7 +313,7 @@ def require_requested_lesson_access(
     )
 
 
-def _resolve_ordinary_lesson(
+def resolve_ordinary_lesson(
     app: Flask, *, user_bid: str, shifu_bid: str, outline_bid: str, preview_mode: bool
 ) -> ResolvedLessonSource:
     """Admit the selected entry before resolving the active learning attempt."""
@@ -315,6 +321,27 @@ def _resolve_ordinary_lesson(
     with app_context_scope(app):
         require_requested_lesson_access(app, **scope, preview_mode=preview_mode)
         return resolve_lesson_source(app, **scope, preview_mode=preview_mode)
+
+
+def is_pending_lesson_answer(
+    app: Flask, anchor: LearnGeneratedElement, element_bid: str
+) -> bool:
+    """Check the same original question and saved session as targeted submission."""
+    try:
+        session = load_agent_session(app, anchor.user_bid, anchor.outline_item_bid)
+        if session is None:
+            return is_pending_legacy_answer(anchor)
+        # A partial submission can leave a sibling pending on an earlier block.
+        pending_answer(
+            user_bid=anchor.user_bid,
+            shifu_bid=anchor.shifu_bid,
+            outline_bid=anchor.outline_item_bid,
+            progress_record_bid=anchor.progress_record_bid,
+            element_bid=element_bid,
+        ).validate(session)
+    except (RewindUnavailableError, StoredSessionUnusable):
+        return False
+    return True
 
 
 def agent_lesson_events(
@@ -350,7 +377,7 @@ def agent_lesson_events(
     (see `agent.rewind`). A lesson that cannot be taken back says so rather than going to 1.0.
     """
     lesson_version = (
-        _resolve_ordinary_lesson(
+        resolve_ordinary_lesson(
             app,
             user_bid=user_bid,
             shifu_bid=shifu_bid,

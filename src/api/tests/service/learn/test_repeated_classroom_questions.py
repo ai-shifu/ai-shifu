@@ -148,7 +148,7 @@ def test_dictate_remaining_questions_after_targeted_answer(
         else:
             reloaded = learner.controls()[index]
             assert reloaded["element_bid"] == target
-            assert reloaded["is_dictation_anchor"] is True
+            assert reloaded["is_current_attempt"] is True
             send.return_value = f"Draft {index}"
             result = learner.upload(target)
             assert result["code"] == 0, result
@@ -300,7 +300,7 @@ def test_multiple_deferred_questions_keep_controls_and_individual_answers(
     assert [e.element_bid for e in reloaded] == [first.element_bid, second.element_bid]
     assert json.loads(reloaded[0].payload.user_input)["inputText"] == "Answer A"
     assert not reloaded[1].payload.user_input
-    assert reloaded[1].is_dictation_anchor is True
+    assert reloaded[1].is_current_attempt is True
 
     assert upload(reloaded[0].element_bid)["code"] != 0
     redis.eval.assert_called_once()

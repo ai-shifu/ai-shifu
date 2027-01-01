@@ -10,22 +10,16 @@ from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.dao import db, invalidate_session
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
-from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
-from flaskr.service.learn.agent.rewind import RewindUnavailableError, pending_answer
-from flaskr.service.learn.agent.session_store import (
-    StoredSessionUnusable,
-    load_agent_session,
+from flaskr.service.learn.agent.lesson_entry import (
+    is_pending_lesson_answer,
+    resolve_ordinary_lesson,
 )
 from flaskr.service.learn.const import CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
 from flaskr.service.learn.dictation import (
     MAX_MULTIPART_BYTES,
     transcribe_recording,
 )
-from flaskr.service.learn.elements.history import (
-    is_pending_lesson_answer,
-    is_teaching_dictation_anchor,
-)
+from flaskr.service.learn.elements.history import is_teaching_element
 from flaskr.service.learn.learn_dtos import ElementType
 from flaskr.service.learn.lesson_request import (
     lesson_ask_info,
@@ -56,27 +50,8 @@ def _require_answer_input(
             option["value"].strip().startswith("_sys_")
             for option in control.get("buttons", [])
         )
+        or not is_pending_lesson_answer(app, anchor, element_bid)
     ):
-        raise_param_error("anchor_element_bid")
-
-    # Pending history is enough for legacy controls that have no native session.
-    # Native controls still need the same session check used for submission.
-    try:
-        session = load_agent_session(app, anchor.user_bid, anchor.outline_item_bid)
-        if session is None and is_pending_lesson_answer(anchor):
-            return
-
-        # A partial answer creates a new block without reissuing the other controls.
-        # Validate the original ID against the same session used for submission.
-        target = pending_answer(
-            user_bid=anchor.user_bid,
-            shifu_bid=anchor.shifu_bid,
-            outline_bid=anchor.outline_item_bid,
-            progress_record_bid=anchor.progress_record_bid,
-            element_bid=element_bid,
-        )
-        target.validate(session)
-    except (RewindUnavailableError, StoredSessionUnusable):
         raise_param_error("anchor_element_bid")
 
 
@@ -117,9 +92,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         preview_mode = preview == "true"
         if preview_mode:
             require_shifu_preview_permission(app, user_bid, shifu_bid)
-        require_requested_lesson_access(app, **scope, preview_mode=preview_mode)
-        # Input eligibility follows the teaching attempt, even after republication.
-        source = resolve_lesson_source(app, **scope, preview_mode=preview_mode)
+        source = resolve_ordinary_lesson(app, **scope, preview_mode=preview_mode)
         progress_statuses = (LEARN_STATUS_IN_PROGRESS,)
         if input_kind == "follow_up":
             progress_statuses += (LEARN_STATUS_COMPLETED,)
@@ -128,7 +101,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         )
         if (
             anchor.progress_record_bid != source.progress_record_bid
-            or not is_teaching_dictation_anchor(anchor)
+            or not is_teaching_element(anchor)
         ):
             raise_param_error("anchor_element_bid")
         if input_kind == "interaction":

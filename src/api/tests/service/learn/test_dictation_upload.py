@@ -12,7 +12,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
-from threading import Event, Thread, get_ident
+from threading import BoundedSemaphore, Event, Thread, get_ident
 from time import monotonic, sleep
 from typing import TYPE_CHECKING
 from unittest.mock import DEFAULT, Mock
@@ -21,9 +21,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from flaskr.api import dictation as adapters
-from flaskr.api.dictation import (
-    TranscriptionError,
-)
+from flaskr.api.dictation import TranscriptionError
 from flaskr.dao import bounded_redis_client, db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE
@@ -197,7 +195,7 @@ def lesson(
 def test_authentic_lesson_answer_uses_the_site_binding_without_follow_ups(
     lesson: Lesson,
 ) -> None:
-    response = lesson.upload(dictation_model="forged/secret", dictation_model_slot="1")
+    response = lesson.upload(dictation_model="forged/secret")
     assert response.get_json().get("data") == {"text": "Editable text."}, (
         response.get_json()
     )
@@ -360,7 +358,7 @@ def test_site_model_returns_only_text_without_recording_usage(
         lesson.app.config, "DICTATION_MODEL_ID", "groq/whisper-large-v3"
     )
     adapters.register_dictation(lesson.app)
-    response = lesson.upload(dictation_model="openai/forged", dictation_model_slot="9")
+    response = lesson.upload(dictation_model="openai/forged")
     assert response.get_json()["data"] == {"text": "Private draft"}
     (request,) = calls
     assert request.url.host == "api.groq.com"
@@ -405,8 +403,8 @@ def test_site_model_adds_no_queries_or_redis_probes_to_reads(
     assert "dictation_enabled" not in history
     assert "dictation_enabled" not in active
     assert history["elements"]
-    assert "is_dictation_anchor" not in history["elements"][0]
-    assert active["elements"][0]["is_dictation_anchor"] is True
+    assert active["elements"] == history["elements"]
+    assert active["elements"][0]["is_current_attempt"] is True
     lesson.redis.ping.assert_not_called()
     lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
@@ -426,7 +424,7 @@ def test_preview_uses_site_readiness_without_probing_redis(lesson: Lesson) -> No
             .get_json()["data"]
         )
         if suffix:
-            assert data["elements"][0]["is_dictation_anchor"] is True
+            assert data["elements"][0]["is_current_attempt"] is True
         else:
             assert data["dictation_enabled"] is True
     lesson.redis.ping.assert_not_called()
@@ -487,10 +485,7 @@ def test_republication_keeps_the_model_and_original_input_permissions(
     assert _read_publication(lesson)["dictation_enabled"] is True
     assert after["elements"] == before["elements"]
     assert after["follow_up_mode"] == before["follow_up_mode"] == "text"
-    assert (
-        lesson.upload(input_kind=kind, dictation_enabled="false").get_json()["code"]
-        == 0
-    )
+    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
     lesson.provider.assert_called_once()
 
 
@@ -502,8 +497,6 @@ def test_invalid_or_missing_site_model_rejects_before_quota(
     monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", model_id)
     adapters.register_dictation(lesson.app)
     assert _read_publication(lesson)["dictation_enabled"] is False
-    history = _read_publication(lesson, f"/records/{lesson.outline}")
-    assert "is_dictation_anchor" not in history["elements"][0]
     rejected = lesson.upload().get_json()
     assert rejected["code"] == ERROR_CODE["server.learn.dictationUnavailable"]
     lesson.redis.eval.assert_not_called()
@@ -763,6 +756,8 @@ def test_service_deadline_discards_a_late_provider_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(dictation, "_EXECUTION_SECONDS", 0.15)
+    capacity = BoundedSemaphore(1)
+    monkeypatch.setattr(dictation, "_PROVIDER_CAPACITY", capacity)
     entered, release, finished = Event(), Event(), Event()
 
     def finish_late(*_args: object) -> str:
@@ -780,9 +775,13 @@ def test_service_deadline_discards_a_late_provider_result(
         assert monotonic() - start < 2
         assert response.get_json()["code"] == ERROR_CODE["server.common.unknownError"]
         assert "late transcript" not in response.get_data(as_text=True)
+        # The first provider is still running. Do not queue audio or take quota.
+        assert lesson.upload().get_json()["code"] != 0
     finally:
         release.set()
         assert finished.wait(2)
+    assert capacity.acquire(timeout=2)
+    capacity.release()
     lesson.redis.eval.assert_called_once()
     lesson.provider.assert_called_once()
 

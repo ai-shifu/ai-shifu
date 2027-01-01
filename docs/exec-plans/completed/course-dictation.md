@@ -23,6 +23,10 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 
 - [x] 2027-01-01 UTC. Removed transcription accounting. Confirmed that both preview and published lessons return text without creating usage records.
 
+- [x] 2027-01-01 UTC. Reused the microphone waveform and MarkdownFlow input
+  action. Verified shared course fixtures on desktop and mobile. Removed the
+  extra gateway CI step and the prototype settings checks.
+
 ## Surprises & Discoveries
 
 - LiteLLM provider transforms and its OpenAI transport helper work without
@@ -43,8 +47,14 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 
 ## Decision Log
 
+- 2027-01-01 UTC. Merged history identifies the current attempt independently
+  of the speech provider. Reuse the existing lesson access and targeted answer
+  checks on upload so a restarted or incompatible session cannot spend quota.
+  Keep the provider deadline independent of UI cancellation. A timed-out
+  transport holds its capacity until it stops.
+
 - 2027-01-01 UTC. Use the renderer's `renderInputActions` hook for each
-  editable answer. Keep the `insertText` callback from the start of capture
+  editable answer and ordinary follow-up. Keep the `insertText` callback from the start of capture
   so the renderer can reject an outdated draft. Discard the result if the
   selection moves. The learner remains in control of submission.
 
@@ -66,7 +76,7 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 ## Outcomes & Retrospective
 
 The learner course and history reads issue the same queries with and
-without dictation. All 40 browser cases passed, including moving the
+without dictation. All 39 browser cases passed, including moving the
 selection during transcription and submitting sibling answers one at a
 time across a mobile reload. The course tables remain unchanged.
 

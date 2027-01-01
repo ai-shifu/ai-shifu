@@ -537,9 +537,9 @@ function useLessonConversation({
         mergeListenSlides,
         resolveElementItemBid,
       }),
-      isDictationAnchor:
-        record.is_dictation_anchor ??
-        (!options?.isHistory && !!record.element_bid),
+      isCurrentAttempt: options?.isHistory
+        ? record.is_current_attempt === true
+        : Boolean(record.element_bid),
     }),
     [isAudioBackfillReadyForBlock, resolveElementItemBid],
   );

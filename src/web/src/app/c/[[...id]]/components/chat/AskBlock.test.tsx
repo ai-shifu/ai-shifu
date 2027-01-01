@@ -2555,7 +2555,6 @@ describe('AskBlock dictation', () => {
     outline_bid: 'lesson',
     element_bid: 'teaching',
     isExpanded: true,
-    hasDictationAnchor: true,
   };
   const micName = 'module.chat.dictationStart';
   const stopName = 'module.chat.dictationStop';
@@ -2989,7 +2988,7 @@ describe('AskBlock dictation', () => {
   it.each([
     { readonlyHistory: true },
     { printMode: true },
-    { hasDictationAnchor: false },
+    { element_bid: '' },
     { isExpanded: false },
     { askMode: 'disabled' as const },
   ])('hides dictation on an ineligible Ask surface: %j', override => {

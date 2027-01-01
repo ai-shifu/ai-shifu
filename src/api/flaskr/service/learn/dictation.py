@@ -9,9 +9,7 @@ from threading import BoundedSemaphore, Thread
 from time import monotonic, time
 from typing import TYPE_CHECKING
 
-from flaskr.api.dictation import (
-    TranscriptionError,
-)
+from flaskr.api.dictation import TranscriptionError
 from flaskr.common.config import get_redis_key_prefix
 from flaskr.dao import bounded_redis_client, get_redis_client
 from flaskr.service.common.models import raise_error, raise_param_error

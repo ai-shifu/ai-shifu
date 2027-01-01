@@ -1618,11 +1618,6 @@ export const LessonConversation = ({
                       >
                         <AskBlock
                           isExpanded={item.isAskExpanded}
-                          hasDictationAnchor={
-                            itemByGeneratedBid.get(
-                              item.parent_element_bid || '',
-                            )?.isDictationAnchor === true
-                          }
                           readonlyHistory={
                             isLiveVoiceAskConfigured && !isLiveVoiceAskSupported
                           }
@@ -2017,6 +2012,7 @@ export const LessonConversation = ({
   );
   return (
     <DictationAvailability
+      items={itemByGeneratedBid}
       enabled={
         isLoading ||
         isPreparingLessonPdf ||

@@ -213,7 +213,6 @@ const ContentBlock = memo(
           renderInputActions={
             editableAnswer &&
             !isLessonFeedbackInteraction &&
-            item.isDictationAnchor === true &&
             !item.user_input?.trim() &&
             answerCourseId &&
             answerLessonId &&
@@ -311,7 +310,6 @@ const ContentBlock = memo(
       prevProps.playbackActive === nextProps.playbackActive &&
       prevProps.onSend === nextProps.onSend &&
       prevProps.learnerImagesEnabled === nextProps.learnerImagesEnabled &&
-      prevProps.item.isDictationAnchor === nextProps.item.isDictationAnchor &&
       prevProps.answerCourseId === nextProps.answerCourseId &&
       prevProps.answerLessonId === nextProps.answerLessonId &&
       prevProps.previewMode === nextProps.previewMode &&

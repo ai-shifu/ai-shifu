@@ -19,7 +19,7 @@ export enum ChatContentItemType {
 }
 
 export interface ChatContentItem {
-  isDictationAnchor?: boolean;
+  isCurrentAttempt?: boolean;
   content?: string;
   customRenderBar?: (() => ReactNode | null) | ComponentType<any>;
   user_input?: string;

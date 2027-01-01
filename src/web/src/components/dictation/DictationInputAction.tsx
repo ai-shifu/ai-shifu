@@ -20,7 +20,10 @@ type Props = {
 );
 
 export function DictationInputAction(props: Props) {
-  return useDictationEnabled() ? <InputControls {...props} /> : null;
+  const enabled = useDictationEnabled(props.target.elementBid);
+  return enabled && props.target.elementBid ? (
+    <InputControls {...props} />
+  ) : null;
 }
 
 function InputControls(props: Props) {

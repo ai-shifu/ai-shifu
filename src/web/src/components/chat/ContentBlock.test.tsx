@@ -333,7 +333,6 @@ it('keeps the answer input action available without image uploads', () => {
     <ContentBlock
       item={{
         ...guideInteraction,
-        isDictationAnchor: true,
         content: '?[...Type]',
       }}
       mobileStyle={false}

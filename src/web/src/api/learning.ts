@@ -147,7 +147,7 @@ export interface StudyRecordPayload {
 }
 
 export interface StudyRecordItem {
-  is_dictation_anchor?: boolean;
+  is_current_attempt?: boolean;
   element_type: ElementType;
   element_bid: string;
   element_index?: number;
