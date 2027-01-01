@@ -459,6 +459,61 @@ def _point_subscription_at_queue_head(
     return True
 
 
+def move_waiting_plans_behind_provider_period(
+    subscription: BillingSubscription,
+) -> list[BillingOrder]:
+    """Move plans a provider took over mid-wait behind the provider's period.
+
+    A provider can take over a subscription while a plan waits on it: a
+    reward joins the queue after a Stripe checkout was opened and before it
+    is paid. The plan then starts at a time that is no period end of the
+    provider, so nothing starts it. It waits from then on as a reward
+    granted on a provider-managed subscription does: behind the period end,
+    and the waiting plans behind one another. Returns the plans it moved.
+    """
+    period_start_at = subscription.current_period_start_at
+    period_end_at = subscription.current_period_end_at
+    if (
+        is_self_managed_billing_provider(subscription.billing_provider)
+        or period_start_at is None
+        or period_end_at is None
+    ):
+        return []
+    waiting = load_queued_plan_orders(subscription)
+    if not waiting:
+        return []
+    # The provider decides the next plan now, so no waiting order is named.
+    if _point_subscription_at_queue_head(subscription, None):
+        db.session.add(subscription)
+    head_start_at = _stored_cycle_window(waiting[0])[0]
+    if (
+        head_start_at is None
+        # A reward granted on a provider-managed subscription starts at the
+        # period end it was placed at. It is left there, also once the
+        # provider has renewed and that end is the start of the period.
+        or head_start_at <= period_start_at
+        or head_start_at == period_end_at
+    ):
+        return []
+
+    placed: list[BillingOrder] = []
+    start_at = period_end_at
+    for order in waiting:
+        end_at = _cycle_end_after(
+            order,
+            load_billing_product_by_bid(order.product_bid),
+            start_at,
+        )
+        if end_at is None:
+            continue
+        _move_queued_plan_order(
+            QueuedPlanWindow(order=order, start_at=start_at, end_at=end_at)
+        )
+        placed.append(order)
+        start_at = end_at
+    return placed
+
+
 def rechain_queued_plan_orders(
     app: Flask,
     subscription: BillingSubscription,
@@ -473,7 +528,7 @@ def rechain_queued_plan_orders(
     schedules the boundary event that activates it. Returns the queue.
     """
     if not is_self_managed_billing_provider(subscription.billing_provider):
-        return []
+        return move_waiting_plans_behind_provider_period(subscription)
 
     windows, unplaced = _lay_out_queue(subscription)
     for order in unplaced:

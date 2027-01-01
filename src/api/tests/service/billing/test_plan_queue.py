@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from calendar import timegm
 from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -47,6 +48,9 @@ from flaskr.service.billing.plan_queue import (
     waits_behind_another_plan,
 )
 from flaskr.service.billing.preorders import mark_subscription_preorder_pending
+from flaskr.service.billing.provider_state import (
+    apply_billing_subscription_provider_update,
+)
 from flaskr.service.billing.queries import extract_order_metadata_datetime
 from flaskr.service.billing.renewal import run_billing_renewal_event
 from flaskr.service.billing.subscriptions import sync_subscription_lifecycle_events
@@ -1534,3 +1538,146 @@ def test_a_provider_managed_subscription_has_no_plan_queue(
         period_end,
         self_managed_cycle_end_after_boundary(period_end),
     )
+
+
+def _apply_stripe_subscription_event(
+    app: Flask, *, period_start: datetime, period_end: datetime
+) -> None:
+    subscription = _subscription()
+    assert apply_billing_subscription_provider_update(
+        app,
+        subscription,
+        provider="stripe",
+        event_type="customer.subscription.updated",
+        payload={"created": timegm(now_utc().timetuple()) + 1},
+        data_object={
+            "id": "sub_plan_queue",
+            "customer": "cus_plan_queue",
+            "status": "active",
+            "current_period_start": timegm(period_start.timetuple()),
+            "current_period_end": timegm(period_end.timetuple()),
+        },
+    )
+    dao.db.session.add(subscription)
+    dao.db.session.commit()
+
+
+def _pay_stripe_upgrade(app: Flask, *, paid_at: datetime) -> None:
+    order = make_billing_order(
+        bill_order_bid="bill-queue-stripe-upgrade",
+        creator_bid=CREATOR,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
+        product_bid=MONTHLY_PRO,
+        subscription_bid=SUBSCRIPTION,
+        payment_provider="stripe",
+        channel="checkout_session",
+        provider_reference_id="cs_bill-queue-stripe-upgrade",
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=paid_at,
+        metadata_json={"checkout_type": "subscription", "effective_mode": "immediate"},
+        created_at=paid_at,
+        updated_at=paid_at,
+    )
+    dao.db.session.add(order)
+    dao.db.session.flush()
+    assert grant_paid_order_credits(app, order) is True
+    dao.db.session.commit()
+
+
+@pytest.mark.parametrize(
+    "order_first", [True, False], ids=["order-paid-first", "subscription-event-first"]
+)
+def test_rewards_that_wait_when_stripe_takes_the_subscription_over_follow_its_period(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    order_first: bool,
+) -> None:
+    # Stripe reports whole seconds.
+    started_at = now_utc().replace(microsecond=0)
+    _seed_running_plan(product_bid=MONTHLY, period_end=started_at + timedelta(days=10))
+    # A Stripe upgrade checkout was opened while nothing waited. Rewards are
+    # never refused, so two join the queue before that checkout is paid.
+    for order_bid, paid_minutes_ago in (
+        ("bill-queue-first", 5),
+        ("bill-queue-second", 3),
+    ):
+        _stack_plan(
+            billing_renewal_app,
+            order_bid,
+            MONTHLY,
+            REFERRAL_REWARD,
+            paid_minutes_ago=paid_minutes_ago,
+        )
+
+    stripe_period_end = started_at + timedelta(days=30)
+    steps = [
+        lambda: _pay_stripe_upgrade(billing_renewal_app, paid_at=started_at),
+        lambda: _apply_stripe_subscription_event(
+            billing_renewal_app,
+            period_start=started_at,
+            period_end=stripe_period_end,
+        ),
+    ]
+    for step in steps if order_first else reversed(steps):
+        step()
+
+    dao.db.session.expire_all()
+    subscription = _subscription()
+    period_end = subscription.current_period_end_at
+    assert subscription.billing_provider == "stripe"
+    # The rewards wait behind the period Stripe owns, one after the other,
+    # and keep their reserved credits.
+    first_end = self_managed_cycle_end_after_boundary(period_end)
+    assert _window("bill-queue-first") == (period_end, first_end)
+    assert _window("bill-queue-second")[0] == first_end
+    for order_bid in ("bill-queue-first", "bill-queue-second"):
+        grant = _grant(order_bid)
+        assert grant.metadata_json["bucket_credit_state"] == "reserved"
+        assert (grant.consumable_from, grant.expires_at) == _window(order_bid)
+    # Stripe decides the next plan, so the subscription names no waiting order.
+    assert subscription.next_product_bid == ""
+    assert "preorder_order_bid" not in subscription.metadata_json
+
+    # The period end starts the first reward, as it does for a reward granted
+    # on a Stripe subscription.
+    _run_boundary(
+        billing_renewal_app,
+        monkeypatch,
+        period_end,
+        only=BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+    )
+    dao.db.session.expire_all()
+    assert _grant("bill-queue-first").metadata_json["bucket_credit_state"] != "reserved"
+    assert _grant("bill-queue-second").metadata_json["bucket_credit_state"] == (
+        "reserved"
+    )
+
+
+def test_a_reward_granted_on_a_stripe_subscription_stays_at_its_period_end(
+    billing_renewal_app: Flask,
+) -> None:
+    started_at = now_utc().replace(microsecond=0)
+    period_end = started_at + timedelta(days=10)
+    _seed_running_plan(
+        product_bid=MONTHLY_PRO, period_end=period_end, billing_provider="stripe"
+    )
+    _stack_plan(
+        billing_renewal_app,
+        "bill-queue-reward",
+        MONTHLY,
+        REFERRAL_REWARD,
+        paid_minutes_ago=5,
+    )
+    placed = _window("bill-queue-reward")
+    assert placed[0] == period_end
+
+    # Stripe reports the running period again, and then the next one.
+    for period_start, next_end in (
+        (started_at - timedelta(days=5), period_end),
+        (period_end, period_end + timedelta(days=30)),
+    ):
+        _apply_stripe_subscription_event(
+            billing_renewal_app, period_start=period_start, period_end=next_end
+        )
+        dao.db.session.expire_all()
+        assert _window("bill-queue-reward") == placed

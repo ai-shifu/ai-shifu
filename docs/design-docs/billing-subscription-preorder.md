@@ -152,6 +152,16 @@ The plan starts now, on top of the running plan.
 - Stripe may not start a plan on a self-managed subscription while a plan
   waits, because the provider would take over the cycle. A Stripe-managed
   subscription still only moves up, and nothing is stacked on it.
+- That check runs when the Stripe checkout is opened. Until it is paid, a
+  purchase cannot join the queue: opening another plan checkout expires the
+  Stripe session and cancels its order first. A platform grant cannot
+  either: it is refused while a checkout can still settle. A referral
+  reward is never refused, so it can. When Stripe then takes the
+  subscription over, the rewards that wait move behind the period Stripe
+  owns, one after the other, and the subscription names no waiting order
+  (`move_waiting_plans_behind_provider_period` in `plan_queue.py`). From
+  there they start as a reward granted on a Stripe subscription does. A
+  reward that already sits at a Stripe period end is left where it is.
 
 ### Legacy Data
 

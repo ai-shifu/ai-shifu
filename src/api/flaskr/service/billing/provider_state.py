@@ -35,6 +35,7 @@ from .paid_side_effects import (
     stage_billing_paid_order_side_effects as _stage_billing_paid_order_side_effects,
 )
 from .payment_policy import is_manual_payment_provider
+from .plan_queue import move_waiting_plans_behind_provider_period
 from .primitives import coerce_datetime as _coerce_datetime
 from .primitives import normalize_bid as _normalize_bid
 from .queries import (
@@ -449,6 +450,9 @@ def apply_billing_subscription_provider_update(
     if mapped_status == BILLING_SUBSCRIPTION_STATUS_PAST_DUE:
         subscription.last_failed_at = now
     subscription.updated_at = now_utc()
+    # The provider may have taken this subscription over while a plan waited
+    # on it; that plan follows the provider's period from here on.
+    move_waiting_plans_behind_provider_period(subscription)
     sync_subscription_lifecycle_events(app, subscription)
     return True
 

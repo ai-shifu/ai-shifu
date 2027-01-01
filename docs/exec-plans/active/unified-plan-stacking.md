@@ -59,6 +59,10 @@ its origin:
 - [ ] 2026-12-30 CST (recorded): Delete the legacy absorb path once no
   pre-change upgrade order with a preorder offset can still settle (see Plan
   of Work).
+- [x] 2027-01-01 CST: Third review follow-up. A reward that joins the queue
+  after a Stripe upgrade checkout was opened is moved behind the Stripe
+  period when that checkout is paid, instead of keeping a start that no
+  period end reaches.
 
 ## Surprises & Discoveries
 
@@ -291,6 +295,19 @@ its origin:
   nothing it could wait behind is left. An order without a credit entry
   waits only when the subscription names it; issuing a missing grant is
   the payment sync's work and puts the order at the tail.
+- 2027-01-01: the Stripe check on a waiting plan runs when the checkout is
+  opened, and review asked what happens when a plan joins before it is
+  paid. A purchase and a grant cannot: another checkout expires the Stripe
+  session first, and a grant waits for a checkout that can settle. A reward
+  can, and its reserved credits then stayed behind with no event to start
+  them. Refusing the reward, or expiring the customer's Stripe session from
+  the reward path, were rejected: a reward is never refused, and the
+  session may already be paid. Instead the waiting plans follow the rule a
+  reward on a provider-managed subscription already has. They are placed
+  behind the provider's period end when the Stripe order is applied and
+  when a Stripe subscription event sets the period, whichever comes first.
+  Only a head that starts after the period start and not at the period end
+  is moved, so a reward granted on a Stripe subscription keeps its place.
 
 ## Outcomes & Retrospective
 
