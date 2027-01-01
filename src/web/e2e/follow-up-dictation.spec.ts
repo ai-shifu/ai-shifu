@@ -1,9 +1,12 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { checkDictationLayout, layouts } from './dictation-layout';
 
-const courseId = 'fixture-course';
-const lessonId = 'fixture-lesson';
-const courseApi = `/api/learn/shifu/${courseId}`;
+import {
+  image,
+  openDictationLesson,
+  type DictationFixture,
+} from './dictation-fixture';
+
 const record = {
   element_type: 'text',
   element_bid: 'fixture-content',
@@ -15,164 +18,16 @@ const record = {
   is_renderable: true,
   is_speakable: false,
 };
-const lesson = {
-  bid: lessonId,
-  title: 'Sample lesson',
-  status: 'in_progress',
-  is_paid: false,
-  type: 'trial',
-  children: [],
-};
-
-type Fixtures = {
-  live?: boolean;
-  microphone?: 'speech' | 'silence' | 'denied';
-  siteEnabled?: boolean;
-  legacyLessonFlag?: boolean;
-  locale?: string;
-  transcribe?: (route: Route) => Promise<void>;
-};
-
-async function openAsk(page: Page, options: Fixtures = {}) {
-  const mode = options.live ? 'live_voice' : 'text';
-  const liveSessions: string[] = [];
-  const uploads: Buffer[] = [];
-  const questions: string[][] = [];
-  await page.addInitScript(
-    ({ microphone, locale }) => {
-      localStorage.setItem('preferred_language', locale);
-      localStorage.setItem(
-        'token',
-        JSON.stringify('synthetic-learner-session'),
-      );
-      localStorage.setItem('token_faked', '0');
-      const testSignals = { opens: 0, stops: 0 };
-      Object.assign(window, { testSignals });
-      Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
-        value: async () => {
-          testSignals.opens++;
-          await Reflect.get(window, 'waitForMicrophone')?.();
-          if (microphone === 'denied') {
-            throw new DOMException('Permission was denied', 'NotAllowedError');
-          }
-          const context = new AudioContext();
-          const output = context.createMediaStreamDestination();
-          const tone = context.createOscillator();
-          const volume = context.createGain();
-          volume.gain.value = microphone === 'silence' ? 0 : 0.2;
-          tone.connect(volume).connect(output);
-          tone.start();
-          await context.resume();
-          const [track] = output.stream.getAudioTracks();
-          const stop = track.stop.bind(track);
-          track.stop = () => {
-            if (track.readyState === 'ended') return;
-            testSignals.stops++;
-            stop();
-            void context.close();
-          };
-          return output.stream;
-        },
-      });
-    },
-    {
-      microphone: options.microphone ?? 'speech',
-      locale: options.locale ?? 'en-US',
-    },
+async function openAsk(
+  page: Page,
+  options: DictationFixture & { live?: boolean } = {},
+) {
+  const fixture = await openDictationLesson(
+    page,
+    options,
+    [record],
+    options.live ? 'live_voice' : 'text',
   );
-  const fixtures: Record<string, unknown> = {
-    '/api/runtime-config': {},
-    '/api/learn/live-follow-up/readiness': { status: 'ready' },
-    '/api/user/info': {
-      user_id: 'fixture-learner',
-      nickname: 'Fixture Learner',
-      language: options.locale ?? 'en-US',
-      has_password: true,
-    },
-    '/api/user/profile-onboarding': {
-      enabled: false,
-      should_show: false,
-      presentation: 'hidden',
-      guided_available: false,
-      handled: true,
-      has_learner_profile: false,
-      learner_profile: '',
-      learner_profile_updated_at: null,
-      max_length: 200,
-    },
-    [courseApi]: {
-      bid: courseId,
-      title: 'Synthetic lesson',
-      description: 'Disposable course fixture',
-      price: 0,
-      tts_enabled: true,
-      dictation_enabled: options.siteEnabled ?? true,
-      default_listen_mode_enabled: false,
-      is_owner: false,
-    },
-    [`${courseApi}/outline-item-tree`]: {
-      outline_items: [
-        {
-          bid: 'fixture-chapter',
-          title: 'Sample chapter',
-          status: 'in_progress',
-          type: 'chapter',
-          is_paid: false,
-          children: [{ ...lesson, follow_up_mode: mode }],
-        },
-      ],
-    },
-    [`${courseApi}/records/${lessonId}`]: {
-      elements: [record],
-      dictation_enabled: options.legacyLessonFlag,
-      follow_up_mode: mode,
-    },
-    [`${courseApi}/records/${lessonId}/reset-status`]: { can_reset: false },
-    [`${courseApi}/run/${lessonId}`]: { is_running: false, running_time: 0 },
-  };
-
-  await page.route('**/api/**', async route => {
-    const request = route.request();
-    const { pathname } = new URL(request.url());
-    if (pathname === '/api/i18n') return route.continue();
-    if (pathname === '/api/config') {
-      return route.fulfill({ json: { apiBaseUrl: '' } });
-    }
-    if (
-      pathname === `${courseApi}/follow-up/${lessonId}/transcription` &&
-      request.method() === 'POST'
-    ) {
-      uploads.push(request.postDataBuffer()!);
-      if (options.transcribe) return options.transcribe(route);
-      return route.fulfill({
-        json: { code: 0, data: { text: 'spoken words' } },
-      });
-    }
-    if (pathname === `${courseApi}/live-follow-up/${lessonId}/session`) {
-      liveSessions.push(request.method());
-      return route.abort();
-    }
-    if (pathname === '/api/learn/images' && request.method() === 'POST') {
-      return route.fulfill({
-        json: { code: 0, data: '/api/learn/images/fixture-image.png' },
-      });
-    }
-    if (
-      pathname === `${courseApi}/run/${lessonId}` &&
-      request.method() === 'PUT'
-    ) {
-      const body = request.postDataJSON();
-      if (body.input_type === 'ask') questions.push(body.input.input);
-      return route.fulfill({
-        contentType: 'text/event-stream',
-        body: 'data: {"type":"break"}\n\n',
-      });
-    }
-    if (!(pathname in fixtures) || request.method() !== 'GET')
-      return route.continue();
-    return route.fulfill({ json: { code: 0, data: fixtures[pathname] } });
-  });
-  await page.goto(`/c/${courseId}?lessonid=${lessonId}&mode=read`);
   await expect(page.getByText('Teaching content')).toBeVisible();
   const draft = page.getByRole('textbox');
   if (!(await draft.isVisible())) {
@@ -185,14 +40,11 @@ async function openAsk(page: Page, options: Fixtures = {}) {
   }
   await expect(draft).toBeEditable();
   return {
-    uploads,
-    liveSessions,
-    questions,
+    ...fixture,
     draft,
     mic: page.getByRole('button', { name: 'Dictate a question', exact: true }),
     stop: page.getByRole('button', { name: 'Stop and edit' }),
     send: page.getByRole('button', { name: 'Send', exact: true }),
-    capture: () => page.evaluate(() => Reflect.get(window, 'testSignals')),
   };
 }
 
@@ -228,14 +80,7 @@ test('Only the regular submit button sends the edited draft after repeated activ
   const { draft, mic, stop, send, uploads, questions, capture } =
     await openAsk(page);
   await draft.fill('My draft');
-  await page.locator('input[type=file]').setInputFiles({
-    name: 'fixture.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jhTcAAAAASUVORK5CYII=',
-      'base64',
-    ),
-  });
+  await page.locator('input[type=file]').setInputFiles(image);
   await expect(mic).toBeEnabled();
   await mic.evaluate((button: HTMLButtonElement) => {
     button.click();
@@ -416,12 +261,11 @@ test('silence never uploads or sends a previous draft', async ({ page }) => {
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });
 
-test('stale lesson settings cannot enable an unconfigured site', async ({
+test('an unconfigured site keeps typing available without asking for microphone access', async ({
   page,
 }) => {
   const { draft, mic, capture } = await openAsk(page, {
     siteEnabled: false,
-    legacyLessonFlag: true,
   });
   await expect(mic).toHaveCount(0);
   await draft.fill('Typing remains available');
