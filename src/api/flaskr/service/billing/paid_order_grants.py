@@ -637,6 +637,12 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
     if product is None:
         return False
 
+    # An order that cannot create a grant must not rewrite its quoted
+    # cycle as though it had joined the queue.
+    amount = _quantize_credit_amount(product.credit_amount)
+    if amount <= 0:
+        return False
+
     # Serialize activation against upgrades and cycle-boundary workers.
     subscription = None
     if order.subscription_bid:
@@ -656,10 +662,6 @@ def grant_paid_order_credits(app: Flask, order: BillingOrder) -> bool:
     # Only an order that found nothing to wait behind starts when it is paid,
     # so a quoted cycle that is over is settled after the placement above.
     ensure_manual_renewal_applied_cycle(order, product)
-
-    amount = _quantize_credit_amount(product.credit_amount)
-    if amount <= 0:
-        return False
 
     if subscription is not None and subscription.current_period_start_at is not None:
         effective_from = resolve_credit_bucket_effective_from(

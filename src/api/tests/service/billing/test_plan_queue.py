@@ -705,6 +705,46 @@ def test_a_plan_paid_after_its_quote_joins_behind_the_plans_already_waiting(
     assert subscription.metadata_json["preorder_order_bid"] == "bill-queue-reward-1"
 
 
+def test_zero_credit_settlement_keeps_its_quote_and_the_existing_queue(
+    billing_renewal_app: Flask,
+) -> None:
+    app = billing_renewal_app
+    boundary = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=boundary)
+    product = BillingProduct.query.filter_by(product_bid=MONTHLY).one()
+    product.credit_amount = 0
+    quote = resolve_stacked_plan_window(_subscription(), product)
+    assert quote is not None
+    _stack_plan(app, "bill-reward", MONTHLY_PRO, REFERRAL_REWARD, paid_minutes_ago=5)
+    assert resolve_plan_queue_tail(_subscription()) > quote[0]
+    order = make_billing_order(
+        bill_order_bid="bill-zero-credit",
+        creator_bid=CREATOR,
+        order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+        product_bid=MONTHLY,
+        subscription_bid=SUBSCRIPTION,
+        payment_provider="alipay",
+        channel="alipay_qr",
+        provider_reference_id="ref-zero-credit",
+        status=BILLING_ORDER_STATUS_PAID,
+        paid_at=now_utc(),
+        metadata_json={
+            **CUSTOMER_PREORDER["metadata"],
+            "renewal_cycle_start_at": to_utc_iso(quote[0]),
+            "renewal_cycle_end_at": to_utc_iso(quote[1]),
+        },
+    )
+    dao.db.session.add(order)
+    dao.db.session.flush()
+    assert grant_paid_order_credits(app, order) is False
+    dao.db.session.commit()
+    dao.db.session.expire_all()
+    assert _window("bill-zero-credit") == quote
+    assert _subscription().metadata_json["preorder_order_bid"] == "bill-reward"
+    assert load_queued_plan_orders(_subscription()) == [_order("bill-reward")]
+    assert CreditWallet.query.one().reserved_credits == MONTHLY_PRO_CREDITS
+
+
 def test_a_plan_paid_after_its_quoted_cycle_went_to_another_plan_waits_behind_it(
     billing_renewal_app: Flask,
 ) -> None:
