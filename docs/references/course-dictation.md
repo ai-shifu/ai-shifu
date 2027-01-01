@@ -1,10 +1,16 @@
 # Course dictation operations
 
 Follow the [installation steps](../../INSTALL_MANUAL.md#course-dictation).
-The deployment binds one model on startup. A course owns only its on/off
-switch. Preview uses the draft. Publishing applies the switch to new and
-returning learners. Changing the site model and restarting workers affects
-all enabled courses, including imported copies.
+One model enables dictation across the site. Existing, new and imported courses
+pick it up on the next load after the API restart. A written follow-up must
+already be allowed. Editable lesson answers keep their own permissions even
+when follow-ups are disabled. Preview uses the normal preview permissions.
+
+A blank model leaves typing unchanged. The course response reports local
+model availability. Displaying the microphone makes no network probes.
+The upload checks access and the active input before reserving both limits
+in Redis. If Redis cannot confirm admission, typing remains available and
+no provider is called.
 
 ## Selecting a provider
 
@@ -81,10 +87,8 @@ python scripts/smoke_dictation.py --live --origin https://dictation-test.example
 
 ## Upgrading a prototype
 
-Back up the database and stop older workers before applying the normal
-database upgrade. The migration removes model slots while preserving the
-switch. Pick a single provider for all opted-in courses and review their
-activation before enabling the site model. Old numbered settings and
-model IDs in course packages are ignored. Leave the site model blank to
-suspend dictation. Downgrading restores slot 1. Recover prior choices from
-the backup if needed.
+Back up the database and stop older workers before upgrading. The upgrade
+removes obsolete course flags and model fields. Old packages cannot select
+a model or override the deployment. Clear `DICTATION_MODEL_ID` before upgrading
+to keep dictation off until you are ready to enable it site-wide.
+A downgrade recreates disabled flags. Recover previous choices from backup.

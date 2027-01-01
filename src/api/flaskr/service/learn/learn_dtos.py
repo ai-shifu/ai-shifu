@@ -196,7 +196,7 @@ class LearnShifuInfoDTO(BaseModel):
     avatar: str = Field(..., description="shifu avatar")
     price: str = Field(..., description="shifu price")
     dictation_enabled: bool = Field(
-        default=False, description="Course dictation is available"
+        default=False, description="A site transcription model is configured"
     )
     tts_enabled: bool = Field(default=False, description="tts enabled")
     default_listen_mode_enabled: bool = Field(
@@ -1110,10 +1110,6 @@ class LearnElementRecordDTO(BaseModel):
         default=None,
         description="Ask mode of the retained teaching attempt when known",
     )
-    dictation_enabled: bool | None = Field(
-        default=None,
-        description="Current course dictation availability after lesson access checks",
-    )
     outline_progress_updates: list[OutlineItemUpdateDTO] = Field(
         default_factory=list,
         description="Current outline progress reconciled when reopening completed history",
@@ -1127,7 +1123,6 @@ class LearnElementRecordDTO(BaseModel):
         has_content_update_for_current_user: bool = False,
         follow_up_mode: Literal["text", "live_voice", "disabled"] | None = None,
         outline_progress_updates: list[OutlineItemUpdateDTO] | None = None,
-        dictation_enabled: bool | None = None,
     ) -> None:
         """Build the recorded learner-element payload."""
         super().__init__(
@@ -1137,7 +1132,6 @@ class LearnElementRecordDTO(BaseModel):
             has_content_update_for_current_user=has_content_update_for_current_user,
             follow_up_mode=follow_up_mode,
             outline_progress_updates=outline_progress_updates or [],
-            dictation_enabled=dictation_enabled,
         )
 
     def __json__(self) -> dict:
@@ -1158,8 +1152,6 @@ class LearnElementRecordDTO(BaseModel):
             ret["last_progress_updated_at"] = self.last_progress_updated_at
         if self.follow_up_mode is not None:
             ret["follow_up_mode"] = self.follow_up_mode
-        if self.dictation_enabled is not None:
-            ret["dictation_enabled"] = self.dictation_enabled
         if self.outline_progress_updates:
             ret["outline_progress_updates"] = [
                 item.__json__() for item in self.outline_progress_updates

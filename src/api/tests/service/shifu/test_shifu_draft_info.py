@@ -1048,16 +1048,13 @@ def test_explicit_invalid_api_selections_write_number_one(
         assert latest.llm == latest.ask_llm == "1"
 
 
-def test_only_the_course_dictation_switch_is_editable(
+def test_course_settings_ignore_obsolete_speech_options(
     app: object, test_client: object, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from uuid import uuid4
 
     from flaskr.api.dictation import register_dictation
-    from flaskr.dao.uow import unit_of_work
-    from flaskr.service.learn.live_ask_config import GEMINI_LIVE_MODEL_ID
     from flaskr.service.shifu import shifu_draft_funcs as module
-    from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 
     bid = uuid4().hex
     owner = "dictation-owner"
@@ -1066,17 +1063,6 @@ def test_only_the_course_dictation_switch_is_editable(
     _mock_route_user(monkeypatch, owner)
     _mock_route_permission(monkeypatch, {"view": True, "edit": True})
     monkeypatch.setattr(module, "check_text_with_risk_control", lambda *_args: None)
-    legacy_ask = {
-        "provider": "llm",
-        "mode": "provider_only",
-        "config": {"live_voice": "retired-voice"},
-    }
-    with app.app_context(), unit_of_work():
-        draft = module.get_latest_shifu_draft(bid)
-        draft.ask_enabled_status = ASK_MODE_DISABLE
-        draft.ask_llm = GEMINI_LIVE_MODEL_ID
-        draft.ask_llm_system_prompt = "Use the course glossary."
-        draft.ask_provider_config = json.dumps(legacy_ask)
     for name, value in {
         "DICTATION_MODEL_ID": "openai/test-default",
         "OPENAI_API_KEY": "sandbox-key",
@@ -1094,29 +1080,8 @@ def test_only_the_course_dictation_switch_is_editable(
         return response["data"]
 
     initial = test_client.get(url, headers=headers).get_json()["data"]
-    assert initial["dictation_enabled"] is False
-    assert initial["dictation_status"] == "ready"
-    selected = save(dictation_enabled=True, dictation_model_slot="3")
-    assert selected["dictation_enabled"] is True
-    assert not any(key.startswith("dictation_model") for key in selected)
-    assert selected["ask_enabled_status"] == ASK_MODE_DISABLE
-    assert selected["ask_model"] == GEMINI_LIVE_MODEL_ID
-    assert selected["ask_system_prompt"] == "Use the course glossary."
-    assert selected["ask_provider_config"] == legacy_ask
-
-    for value, status in (("", "disabled"), ("unregistered/test", "unavailable")):
-        monkeypatch.setitem(app.config, "DICTATION_MODEL_ID", value)
-        register_dictation(app)
-        read = test_client.get(url, headers=headers).get_json()["data"]
-        renamed = save(name="Different title")
-        for result in (read, renamed):
-            assert result["dictation_enabled"] is True
-            assert result["dictation_status"] == status
-            assert "openai/test-default" not in str(result)
-            assert "unregistered/test" not in str(result)
-
-    assert save(dictation_enabled=False)["dictation_enabled"] is False
-    invalid = test_client.post(
-        url, headers=headers, json={"dictation_enabled": "false"}
-    ).get_json()
-    assert invalid["code"] != 0
+    saved = save(dictation_enabled=False, dictation_model_slot="3", name="New title")
+    for result in (initial, saved):
+        assert not any(key.startswith("dictation_") for key in result)
+        assert "openai/test-default" not in str(result)
+    assert app.extensions["dictation_model"].model == "test-default"

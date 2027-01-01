@@ -1,10 +1,12 @@
 """Exercise site-wide dictation configuration at the application boundary."""
 
 import logging
+import subprocess
+import sys
 
 import pytest
 from flask import Flask
-from flaskr.api.dictation import dictation_status, get_dictation_model
+from flaskr.api.dictation import get_dictation_model
 from flaskr.service.llm.route import register_llm_routes
 
 
@@ -19,7 +21,6 @@ def test_only_explicit_site_configuration_enables_dictation() -> None:
     app = start_app(
         OPENAI_API_KEY="key", DICTATION_ENABLED=True, DICTATION_MODEL_1_ID="openai/old"
     )
-    assert dictation_status(app) == "disabled"
     assert get_dictation_model(app) is None
     assert "/api/llm/dictation-model-options" not in {
         rule.rule for rule in app.url_map.iter_rules()
@@ -48,7 +49,6 @@ def test_invalid_model_cannot_enable_dictation(
             DICTATION_MODEL_ID=identifier,
         )
     assert get_dictation_model(app) is None
-    assert dictation_status(app) == "unavailable"
     assert "DICTATION_MODEL_ID" in caplog.text
     assert "private-key" not in caplog.text
     assert "private-model" not in caplog.text
@@ -100,7 +100,6 @@ def test_registering_a_third_adapter_with_a_different_wire_format(
         BINARY_SPEECH_TOKEN="binary-test-key",
     )
     recording = b"test WAV bytes"
-    assert dictation_status(app) == "ready"
     selected = get_dictation_model(app)
     assert selected.provider == "binary-speech"
     assert selected.model == "tenant/engine-v2"
@@ -111,3 +110,29 @@ def test_registering_a_third_adapter_with_a_different_wire_format(
     assert request.headers["X-Auth-Token"] == "binary-test-key"
     assert request.headers["Content-Type"] == "audio/wav"
     assert request.content == recording
+
+
+def test_disabled_site_never_loads_adapters_or_installs_log_filters() -> None:
+    # A fresh interpreter avoids adapters imported by other provider tests.
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import logging
+import sys
+from flask import Flask
+from flaskr.api.dictation import register_dictation
+
+app = Flask("no_speech")
+app.config["DICTATION_MODEL_ID"] = "   "
+register_dictation(app)
+for module in ("http", "litellm_adapter", "dashscope"):
+    assert "flaskr.api.dictation." + module not in sys.modules, module
+for logger in ("httpx", "LiteLLM", "openai._base_client"):
+    assert not any(getattr(f, "__module__", "") == "flaskr.api.dictation.http"
+                   for f in logging.getLogger(logger).filters)
+""",
+        ],
+        check=True,
+    )

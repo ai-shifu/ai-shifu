@@ -361,10 +361,9 @@ function useLessonConversation({
   const [isLoading, setIsLoading] = useState(true);
   const isInitHistoryRef = useRef(true);
   const [showLessonUpdateNotice, setShowLessonUpdateNotice] = useState(false);
-  const [lessonSettings, setLessonSettings] = useState<{
+  const [attemptAsk, setAttemptAsk] = useState<{
     scope: string;
-    mode?: LessonAskMode;
-    dictationEnabled?: boolean;
+    mode: LessonAskMode;
   } | null>(null);
   // const [lastInteractionBlock, setLastInteractionBlock] =
   //   useState<ChatContentItem | null>(null);
@@ -1902,7 +1901,7 @@ function useLessonConversation({
     hasScrolledToBottomRef.current = false;
     isInitHistoryRef.current = true;
     setShowLessonUpdateNotice(false);
-    setLessonSettings(null);
+    setAttemptAsk(null);
 
     try {
       const recordResp = await getLessonStudyRecord({
@@ -1918,14 +1917,9 @@ function useLessonConversation({
       );
       applyHistoryProgress(recordResp);
       const mode = recordResp?.follow_up_mode;
-      setLessonSettings({
-        scope: lessonRunContentCacheKey,
-        mode:
-          mode === 'text' || mode === 'live_voice' || mode === 'disabled'
-            ? mode
-            : undefined,
-        dictationEnabled: recordResp?.dictation_enabled ?? undefined,
-      });
+      if (mode === 'text' || mode === 'live_voice' || mode === 'disabled') {
+        setAttemptAsk({ scope: lessonRunContentCacheKey, mode });
+      }
 
       if (recordResp?.elements?.length > 0) {
         const contentRecords = mapRecordsToContent(recordResp.elements);
@@ -3156,14 +3150,12 @@ function useLessonConversation({
     dismissLessonFeedbackPopup();
   }, [lessonFeedbackPopupState.elementBid, dismissLessonFeedbackPopup]);
 
-  const currentSettings =
-    lessonSettings?.scope === lessonRunContentCacheKey
-      ? lessonSettings
-      : undefined;
   return {
     items,
-    lessonDictationEnabled: currentSettings?.dictationEnabled,
-    attemptAskMode: currentSettings?.mode,
+    attemptAskMode:
+      attemptAsk?.scope === lessonRunContentCacheKey
+        ? attemptAsk.mode
+        : undefined,
     isLoading,
     isOutputInProgress,
     hasRunFailed,

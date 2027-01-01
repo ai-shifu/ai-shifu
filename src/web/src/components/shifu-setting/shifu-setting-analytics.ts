@@ -12,7 +12,6 @@ export type ShifuSettingSaveAnalyticsInput = {
   askModelIndex?: ModelIndex | null;
   mainModelFallback?: boolean;
   askModelFallback?: boolean;
-  dictationEnabled?: boolean;
 };
 
 const normalizeIndex = (value: unknown): ModelIndex =>
@@ -32,7 +31,6 @@ export const buildShifuSettingSaveAnalytics = ({
   askModelIndex,
   mainModelFallback = false,
   askModelFallback = false,
-  dictationEnabled,
 }: ShifuSettingSaveAnalyticsInput) => ({
   shifu_bid: shifuBid,
   save_type: saveType,
@@ -46,9 +44,6 @@ export const buildShifuSettingSaveAnalytics = ({
     askMode === 'live_voice' ? 'not_applicable' : normalizeIndex(askModelIndex),
   main_model_fallback: mainModelFallback,
   follow_up_model_fallback: askMode === 'live_voice' ? false : askModelFallback,
-  ...(typeof dictationEnabled === 'boolean' && {
-    dictation_enabled: dictationEnabled,
-  }),
   price_tier:
     price === 0 ? 'free' : price < 0.5 ? 'micro_paid' : 'standard_paid',
 });

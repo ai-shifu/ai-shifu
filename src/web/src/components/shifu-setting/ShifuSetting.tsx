@@ -144,8 +144,6 @@ interface Shifu {
   ask_model?: string;
   ask_system_prompt?: string;
   follow_up_mode?: 'text' | 'live_voice';
-  dictation_enabled?: boolean;
-  dictation_status?: 'disabled' | 'unavailable' | 'ready';
   ask_provider_config?: {
     provider?: string;
     mode?: string;
@@ -168,6 +166,7 @@ interface Shifu {
   use_learner_language?: boolean;
 }
 
+const ASK_MODE_ENABLE = 5103;
 const ASK_PROVIDER_LLM = 'llm';
 const ASK_PROVIDER_MODE_PROVIDER_ONLY = 'provider_only';
 const DEFAULT_LIVE_VOICE = 'Kore';
@@ -258,22 +257,9 @@ export default function ShifuSettingDialog({
   const askModeRequestRef = useRef(0);
   const [checkingTextMode, setCheckingTextMode] = useState(false);
   const legacyTextModelRef = useRef('');
-  const [dictationEnabled, setDictationEnabled] = useState(false);
-  const [dictationStatus, setDictationStatus] =
-    useState<Shifu['dictation_status']>();
-  const modelEditVersionRef = useRef({
-    main: 0,
-    ask: 0,
-    askConfiguration: 0,
-    dictationActivation: 0,
-  });
+  const modelEditVersionRef = useRef({ main: 0, ask: 0 });
   const modelSelectionRef = useRef({ main: '1', ask: '1' });
-  const savedModelEditVersionRef = useRef({
-    main: 0,
-    ask: 0,
-    askConfiguration: 0,
-    dictationActivation: 0,
-  });
+  const savedModelEditVersionRef = useRef({ main: 0, ask: 0 });
   const settingsSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [modelSelectionRevision, setModelSelectionRevision] = useState(0);
   const [mainModelFallback, setMainModelFallback] = useState(false);
@@ -290,15 +276,11 @@ export default function ShifuSettingDialog({
     },
     [],
   );
-  const handleDictationActivationChange = (enabled: boolean) => {
-    modelEditVersionRef.current.dictationActivation++;
-    setModelSelectionRevision(previous => previous + 1);
-    setDictationEnabled(enabled);
-  };
   const [askModels, setAskModels] = useState<AskModelCatalogItem[]>([]);
   const initialAskConfigurationRef = useRef<InitialAskConfiguration | null>(
     null,
   );
+  const askProviderEditedRef = useRef(false);
   const [askProvider, setAskProvider] = useState(ASK_PROVIDER_LLM);
   const [liveVoiceDraft, setLiveVoiceDraft] = useState(DEFAULT_LIVE_VOICE);
   const [askProviderConfig, setAskProviderConfig] = useState<
@@ -809,7 +791,7 @@ export default function ShifuSettingDialog({
   );
   const handleAskProviderChange = useCallback(
     (value: string) => {
-      modelEditVersionRef.current.askConfiguration++;
+      askProviderEditedRef.current = true;
       setAskProvider(value);
       setAskProviderConfig(getAskProviderDefaultConfig(value));
       setAskProviderObjectInputs({});
@@ -1203,15 +1185,9 @@ export default function ShifuSettingDialog({
           askConfigMeta?.default?.provider ||
           ASK_PROVIDER_LLM;
         const askModeForSubmit = ASK_PROVIDER_MODE_PROVIDER_ONLY;
-        const includeAskModel =
-          modelEditSnapshot.ask > savedModelEditVersionRef.current.ask;
-        const includeAskConfiguration =
-          includeAskModel ||
-          modelEditSnapshot.askConfiguration >
-            savedModelEditVersionRef.current.askConfiguration;
         const shouldPreserveExistingAskConfiguration = Boolean(
           preservedAskConfiguration &&
-          modelEditSnapshot.askConfiguration === 0 &&
+          !askProviderEditedRef.current &&
           // Missing model/provider metadata must not discard a saved provider
           // configuration when the teacher only changes unrelated settings.
           (isUncataloguedExistingAskModel ||
@@ -1222,15 +1198,9 @@ export default function ShifuSettingDialog({
                   preservedAskConfiguration.providerConfig.provider,
               ))),
         );
-        const askConfigForSubmit = includeAskConfiguration
-          ? shouldPreserveExistingAskConfiguration
-            ? preservedAskConfiguration!.providerConfig
-            : {
-                provider: askProviderForSubmit,
-                mode: askModeForSubmit,
-                config: buildAskProviderConfigForSubmit(),
-              }
-          : undefined;
+        const askConfigForSubmit = shouldPreserveExistingAskConfiguration
+          ? preservedAskConfiguration!.providerConfig.config
+          : buildAskProviderConfigForSubmit();
 
         if (ttsEnabled && !providerForSubmit) {
           if (!ttsProviderToastShownRef.current && saveType === 'manual') {
@@ -1247,11 +1217,9 @@ export default function ShifuSettingDialog({
 
         const includeMainModel =
           modelEditSnapshot.main > savedModelEditVersionRef.current.main;
-        const includeDictationActivation =
-          modelEditSnapshot.dictationActivation >
-          savedModelEditVersionRef.current.dictationActivation;
-        // Omit hidden settings and untouched Ask fields so unrelated saves
-        // preserve the current follow-up status, prompt, and configuration.
+        const includeAskModel =
+          modelEditSnapshot.ask > savedModelEditVersionRef.current.ask;
+        // Omit temperatures so hidden settings keep their saved values.
         const payload = {
           description: data.description,
           shifu_bid: shifuId,
@@ -1263,13 +1231,18 @@ export default function ShifuSettingDialog({
           price: Number(data.price),
           avatar: uploadedImageUrl,
           system_prompt: data.systemPrompt,
+          ask_enabled_status: ASK_MODE_ENABLE,
           ...(includeAskModel ? { ask_model: modelSelectionSnapshot.ask } : {}),
-          ...(includeDictationActivation
-            ? { dictation_enabled: dictationEnabled }
-            : {}),
-          ...(askConfigForSubmit
-            ? { ask_provider_config: askConfigForSubmit }
-            : {}),
+          ask_system_prompt: '',
+          ask_provider_config: {
+            provider: shouldPreserveExistingAskConfiguration
+              ? preservedAskConfiguration!.providerConfig.provider
+              : askProviderForSubmit,
+            mode: shouldPreserveExistingAskConfiguration
+              ? preservedAskConfiguration!.providerConfig.mode
+              : askModeForSubmit,
+            config: askConfigForSubmit,
+          },
           // TTS Configuration
           tts_enabled: ttsEnabled,
           tts_provider: providerForSubmit,
@@ -1307,12 +1280,6 @@ export default function ShifuSettingDialog({
               savedModelEditVersionRef.current.ask,
               modelEditSnapshot.ask,
             );
-          if (includeAskConfiguration)
-            savedModelEditVersionRef.current.askConfiguration =
-              modelEditSnapshot.askConfiguration;
-          if (includeDictationActivation)
-            savedModelEditVersionRef.current.dictationActivation =
-              modelEditSnapshot.dictationActivation;
           // Do not overwrite selections made while this save was in flight.
           if (modelEditVersionRef.current.main === modelEditSnapshot.main) {
             modelSelectionRef.current.main = effectiveMainIndex;
@@ -1348,7 +1315,6 @@ export default function ShifuSettingDialog({
                 askModelIndex: effectiveAskIndex,
                 mainModelFallback: effectiveMainFallback,
                 askModelFallback: effectiveAskFallback,
-                dictationEnabled: savedDetail?.dictation_enabled,
               }),
             ),
           ).catch(() => {});
@@ -1362,11 +1328,7 @@ export default function ShifuSettingDialog({
           needClose &&
           settingsRequestSeqRef.current === settingsRequestSnapshot &&
           modelEditVersionRef.current.main === modelEditSnapshot.main &&
-          modelEditVersionRef.current.ask === modelEditSnapshot.ask &&
-          modelEditVersionRef.current.askConfiguration ===
-            modelEditSnapshot.askConfiguration &&
-          modelEditVersionRef.current.dictationActivation ===
-            modelEditSnapshot.dictationActivation
+          modelEditVersionRef.current.ask === modelEditSnapshot.ask
         ) {
           updateOpen(false);
         }
@@ -1409,7 +1371,6 @@ export default function ShifuSettingDialog({
       askConfigMeta,
       mainModelFallback,
       askModelFallback,
-      dictationEnabled,
       form,
       buildAskProviderConfigForSubmit,
       resolvedAskProvider,
@@ -1429,19 +1390,9 @@ export default function ShifuSettingDialog({
 
     ttsProviderToastShownRef.current = false;
     initialAskConfigurationRef.current = null;
-    setDictationStatus(undefined);
-    modelEditVersionRef.current = {
-      main: 0,
-      ask: 0,
-      askConfiguration: 0,
-      dictationActivation: 0,
-    };
-    savedModelEditVersionRef.current = {
-      main: 0,
-      ask: 0,
-      askConfiguration: 0,
-      dictationActivation: 0,
-    };
+    askProviderEditedRef.current = false;
+    modelEditVersionRef.current = { main: 0, ask: 0 };
+    savedModelEditVersionRef.current = { main: 0, ask: 0 };
     setSettingsLoading(true);
     try {
       const result = normalizeShifuDetail(
@@ -1512,8 +1463,6 @@ export default function ShifuSettingDialog({
               ? result.ask_model || ''
               : asModelIndex(result.ask_model) || '1',
         };
-        setDictationEnabled(result.dictation_enabled === true);
-        setDictationStatus(result.dictation_status);
         setAskModel(result.ask_model || '');
         setAskModelIndex(
           initialAskConfigurationRef.current.interactionMode === 'live_voice'
@@ -1806,10 +1755,7 @@ export default function ShifuSettingDialog({
       !isDirty &&
       modelEditVersionRef.current.main ===
         savedModelEditVersionRef.current.main &&
-      modelEditVersionRef.current.ask ===
-        savedModelEditVersionRef.current.ask &&
-      modelEditVersionRef.current.dictationActivation ===
-        savedModelEditVersionRef.current.dictationActivation
+      modelEditVersionRef.current.ask === savedModelEditVersionRef.current.ask
     ) {
       return;
     }
@@ -2225,35 +2171,6 @@ export default function ShifuSettingDialog({
                   </div>
                 ) : null}
 
-                {(dictationStatus === 'ready' ||
-                  dictationStatus === 'unavailable') && (
-                  <div className='mb-6 space-y-3'>
-                    <div className='flex items-center justify-between gap-3'>
-                      <label
-                        htmlFor='course-dictation-enabled'
-                        className='text-sm font-medium'
-                      >
-                        {t('module.shifuSetting.dictation.enable')}
-                      </label>
-                      <Switch
-                        id='course-dictation-enabled'
-                        checked={dictationEnabled}
-                        onCheckedChange={handleDictationActivationChange}
-                        disabled={
-                          currentShifu?.readonly ||
-                          settingsLoading ||
-                          dictationStatus !== 'ready'
-                        }
-                      />
-                    </div>
-                    {dictationStatus !== 'ready' && (
-                      <p className='text-sm text-muted-foreground'>
-                        {t('module.shifuSetting.dictation.unavailable')}
-                      </p>
-                    )}
-                  </div>
-                )}
-
                 <div>
                   <AskSettingsSection
                     readonly={currentShifu?.readonly}
@@ -2287,21 +2204,18 @@ export default function ShifuSettingDialog({
                     isLiveVoiceAsk={isLiveVoiceAsk}
                     liveVoices={selectedAskModel?.voices || []}
                     liveVoice={selectedLiveVoice}
-                    onLiveVoiceChange={value => {
-                      modelEditVersionRef.current.askConfiguration++;
-                      setLiveVoiceDraft(value);
-                    }}
+                    onLiveVoiceChange={setLiveVoiceDraft}
                     onAskProviderChange={handleAskProviderChange}
                     askProviderFieldEntries={askProviderFieldEntries}
                     askProviderRequiredFields={askProviderRequiredFields}
                     askProviderConfig={askProviderConfig}
                     setAskProviderConfig={value => {
-                      modelEditVersionRef.current.askConfiguration++;
+                      askProviderEditedRef.current = true;
                       setAskProviderConfig(value);
                     }}
                     askProviderObjectInputs={askProviderObjectInputs}
                     setAskProviderObjectInputs={value => {
-                      modelEditVersionRef.current.askConfiguration++;
+                      askProviderEditedRef.current = true;
                       setAskProviderObjectInputs(value);
                     }}
                     askPreviewLoading={askPreviewLoading}

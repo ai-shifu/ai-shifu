@@ -192,10 +192,6 @@ class ShifuDetailDto(BaseModel):
         default_factory=dict,
         description='Ask provider config, e.g. {"provider":"llm","mode":"provider_then_llm","config":{}}',
     )
-    dictation_enabled: bool = Field(
-        default=False, description="Course dictation activation"
-    )
-    dictation_status: Literal["disabled", "unavailable", "ready"] = "disabled"
     # Keep the deployed field name in course settings and exported JSON.
     follow_up_mode: Literal["text", "live_voice"] = Field(
         default="text",
@@ -237,8 +233,6 @@ class ShifuDetailDto(BaseModel):
         ask_model_display_name: str = "",
         model_fallback: bool = False,
         ask_model_fallback: bool = False,
-        dictation_enabled: bool = False,
-        dictation_status: Literal["disabled", "unavailable", "ready"] = "disabled",
     ) -> None:
         """Build the shifu detail payload."""
         super().__init__(
@@ -275,8 +269,6 @@ class ShifuDetailDto(BaseModel):
             ask_model_display_name=ask_model_display_name,
             model_fallback=model_fallback,
             ask_model_fallback=ask_model_fallback,
-            dictation_enabled=dictation_enabled,
-            dictation_status=dictation_status,
         )
 
     def __json__(self) -> dict:
@@ -315,8 +307,6 @@ class ShifuDetailDto(BaseModel):
             "ask_model_display_name": self.ask_model_display_name,
             "model_fallback": self.model_fallback,
             "ask_model_fallback": self.ask_model_fallback,
-            "dictation_enabled": self.dictation_enabled,
-            "dictation_status": self.dictation_status,
         }
 
 

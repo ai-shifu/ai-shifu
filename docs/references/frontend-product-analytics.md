@@ -856,13 +856,13 @@ dictation returns usable text. Review the funnel separately for text and Live-en
 
 - Emit `learner_follow_up_dictation_attempt` once for an accepted microphone
   activation, before requesting browser permission. Eligible learners and
-  guests use a course and active lesson anchor that allow dictation. Exclude
+  guests have a site model and a permitted written follow-up on the active attempt. Exclude
   teacher previews, inaccessible or disabled composers, print, repeated
   activations during the same attempt, and voice chat.
 - Emit `learner_follow_up_dictation_result` once when the activation settles.
   A usable transcript is `success` independently of the text submission
   outcome. A capture, upload or transcription failure is `failed`, including
-  a newly disabled course or an unavailable transcription model.
+  an unavailable transcription model.
   Silence, short recordings, explicit cancellation and stale results are
   `cancelled`. Learner replacement cancels the activation while the original
   tracking identity still owns its terminal event.
@@ -879,7 +879,7 @@ dictation returns usable text. Review the funnel separately for text and Live-en
 ## Learner answer dictation
 
 Review weekly Umami counts by reading and listening mode to measure how often
-dictating an answer yields usable text for editing. Count eligible learners and guests on active editable lesson answers.
+dictating an answer yields usable text for editing. Count learners and guests with a configured site model and active editable lesson answers.
 Exclude teacher previews, disabled or hidden inputs, print surfaces and voice
 chat. Follow-up permission has no bearing on eligibility.
 

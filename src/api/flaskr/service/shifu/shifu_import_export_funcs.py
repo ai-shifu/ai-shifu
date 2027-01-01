@@ -136,7 +136,6 @@ def export_shifu(app: Flask, shifu_id: str, file_path: str) -> str:
                 else 0,
                 "llm_system_prompt": shifu_draft.llm_system_prompt,
                 "ask_enabled_status": shifu_draft.ask_enabled_status,
-                "dictation_enabled": bool(shifu_draft.dictation_enabled),
                 "ask_llm": shifu_draft.ask_llm,
                 "ask_llm_temperature": float(shifu_draft.ask_llm_temperature)
                 if shifu_draft.ask_llm_temperature
@@ -225,9 +224,6 @@ def import_shifu(
         _import_model_selection(shifu_data, "llm")
         _import_model_selection(shifu_data, "ask_llm")
         ask_provider_config = _extract_import_ask_provider_config(shifu_data)
-        dictation_enabled = shifu_data.get("dictation_enabled", False)
-        if not isinstance(dictation_enabled, bool):
-            raise_error("server.shifu.importFileInvalid")
 
         now_time = now_utc()
 
@@ -259,8 +255,6 @@ def import_shifu(
                     "ask_llm_system_prompt", ""
                 )
                 new_shifu.ask_provider_config = ask_provider_config
-                if "dictation_enabled" in shifu_data:
-                    new_shifu.dictation_enabled = dictation_enabled
                 new_shifu.price = Decimal(str(shifu_data.get("price", 0.0)))
                 new_shifu.updated_user_bid = user_id
                 new_shifu.updated_at = now_time
@@ -298,7 +292,6 @@ def import_shifu(
                     ),
                     ask_llm_system_prompt=shifu_data.get("ask_llm_system_prompt", ""),
                     ask_provider_config=ask_provider_config,
-                    dictation_enabled=dictation_enabled,
                     price=Decimal(str(shifu_data.get("price", 0.0))),
                     deleted=0,
                     created_user_bid=user_id,
@@ -335,7 +328,6 @@ def import_shifu(
                 ),
                 ask_llm_system_prompt=shifu_data.get("ask_llm_system_prompt", ""),
                 ask_provider_config=ask_provider_config,
-                dictation_enabled=dictation_enabled,
                 price=Decimal(str(shifu_data.get("price", 0.0))),
                 deleted=0,
                 created_user_bid=user_id,

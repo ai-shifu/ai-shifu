@@ -72,7 +72,6 @@ def _dictation_lesson(
             user_bid=course.user_bid, identify=course.user_bid, nickname="Learner"
         )
         draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
-        draft.dictation_enabled = True
         draft.ask_enabled_status = ASK_MODE_DISABLE
     publish_shifu_draft(app, course.user_bid, course.course_bid, "", sync_summary=True)
     monkeypatch.setattr(langfuse_markdownflow, "get_langfuse_client", MockClient)

@@ -12,7 +12,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useParams, useSearchParams } from 'next/navigation';
 
 import { getCourseInfo } from '@/api/course';
-import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
+import { DictationAvailability } from '@/components/dictation/dictation-availability';
 import { useTracking } from '@/hooks/use-tracking';
 import {
   EnvStoreState,
@@ -206,11 +206,8 @@ export default function ChatLayout({
   const listenModeParam = parseBooleanQueryParam(queryListen);
   const urlModeParam = parseLearningModeQueryParam(queryMode);
   const hasListenModeOverride = listenModeParam !== null;
-  const [courseDictationEnabled, setCourseDictationEnabled] = useState(false);
-  const hideCourseDictation = useCallback(
-    () => setCourseDictationEnabled(false),
-    [],
-  );
+  const [dictationAvailable, setDictationAvailable] = useState(false);
+  const hideDictation = useCallback(() => setDictationAvailable(false), []);
   const courseVersion = JSON.stringify([storageCourseId, isPreviewMode]);
   const canUseClassroomModeForCourse =
     classroomAccessCourseId === storageCourseId ? canUseClassroomMode : null;
@@ -556,7 +553,7 @@ export default function ChatLayout({
             ttsEnabled: resp.course_tts_enabled ?? null,
             defaultListenModeEnabled: resp.default_listen_mode_enabled ?? null,
           });
-          setCourseDictationEnabled(resp.course_dictation_enabled);
+          setDictationAvailable(resp.dictation_available);
           setLoadedCourseVersion(courseVersion);
           updateIsCurrentUserCourseOwner(resp.course_is_owner === true);
           if (isPreviewMode) {
@@ -685,8 +682,8 @@ export default function ChatLayout({
     <CourseWechatAuthorizationProvider value={wechatAuthorization}>
       <UserProvider key={courseVersion}>
         <DictationAvailability
-          enabled={courseSettingsMatchStorage && courseDictationEnabled}
-          onUnavailable={hideCourseDictation}
+          enabled={courseSettingsMatchStorage && dictationAvailable}
+          onUnavailable={hideDictation}
         >
           {children}
         </DictationAvailability>

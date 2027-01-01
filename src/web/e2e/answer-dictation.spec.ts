@@ -27,8 +27,8 @@ const lesson = {
 
 type Fixtures = {
   microphone?: 'speech' | 'silence' | 'denied';
-  courseEnabled?: boolean;
-  lessonEnabled?: boolean;
+  siteEnabled?: boolean;
+  legacyLessonFlag?: boolean;
   locale?: string;
   history?: (typeof record & { user_input?: string })[];
   content?: string;
@@ -114,7 +114,7 @@ async function openAnswer(
       price: 0,
       tts_enabled: true,
       get dictation_enabled() {
-        return options.courseEnabled ?? true;
+        return options.siteEnabled ?? true;
       },
       default_listen_mode_enabled: false,
       is_owner: false,
@@ -137,9 +137,7 @@ async function openAnswer(
         { ...record, content: options.content ?? record.content },
       ],
       get dictation_enabled() {
-        return 'lessonEnabled' in options
-          ? options.lessonEnabled
-          : (options.courseEnabled ?? true);
+        return options.legacyLessonFlag;
       },
       follow_up_mode: options.liveSession ? 'live_voice' : 'disabled',
     },
@@ -307,17 +305,17 @@ for (const mode of ['read', 'listen'] as const) {
   });
 }
 
-test('reloading a resumed lesson reads each publication without resetting history', async ({
+test('reloading a resumed lesson picks up site model changes without resetting history', async ({
   page,
 }) => {
-  const publication = { courseEnabled: true };
-  const { draft, mic } = await openAnswer(page, 'read', publication);
+  const deployment = { siteEnabled: true };
+  const { draft, mic } = await openAnswer(page, 'read', deployment);
   await expect(mic).toBeEnabled();
-  publication.courseEnabled = false;
+  deployment.siteEnabled = false;
   await page.reload();
   await expect(draft).toBeEditable();
   await expect(mic).toHaveCount(0);
-  publication.courseEnabled = true;
+  deployment.siteEnabled = true;
   await page.reload();
   await expect(mic).toBeEnabled();
 });
@@ -569,27 +567,27 @@ test('silent recording leaves the existing answer untouched', async ({
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });
 
-test('lesson access can restrict dictation on an enabled course', async ({
+test('a stale course opt-out cannot disable the site model for an editable answer', async ({
   page,
 }) => {
   const { draft, mic } = await openAnswer(page, 'read', {
-    courseEnabled: true,
-    lessonEnabled: false,
+    siteEnabled: true,
+    legacyLessonFlag: false,
   });
   await draft.fill('I can type');
-  await expect(mic).toHaveCount(0);
+  await expect(mic).toBeEnabled();
 });
 
-for (const courseEnabled of [false, true]) {
-  test(`a new attempt uses course availability (${courseEnabled})`, async ({
+for (const siteEnabled of [false, true]) {
+  test(`a new attempt uses site availability (${siteEnabled})`, async ({
     page,
   }) => {
     const { draft, mic } = await openAnswer(page, 'listen', {
-      courseEnabled,
-      lessonEnabled: undefined,
+      siteEnabled,
+      legacyLessonFlag: undefined,
     });
     await draft.fill('I can type');
-    await expect(mic).toHaveCount(courseEnabled ? 1 : 0);
+    await expect(mic).toHaveCount(siteEnabled ? 1 : 0);
   });
 }
 

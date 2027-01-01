@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from flask import request
+from flaskr.api.dictation import get_dictation_model
 from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.dao import release_session_classified
@@ -19,8 +20,6 @@ from flaskr.service.learn.agent.session_store import (
 from flaskr.service.learn.const import CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
 from flaskr.service.learn.dictation import (
     MAX_MULTIPART_BYTES,
-    DictationContext,
-    dictation_model,
     transcribe_recording,
 )
 from flaskr.service.learn.elements.history import (
@@ -35,6 +34,11 @@ from flaskr.service.learn.lesson_request import (
     require_allowed_origin,
 )
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
+from flaskr.service.metering.api import UsageContext
+from flaskr.service.metering.consts import (
+    BILL_USAGE_SCENE_PREVIEW,
+    BILL_USAGE_SCENE_PROD,
+)
 from flaskr.service.order.consts import LEARN_STATUS_COMPLETED, LEARN_STATUS_IN_PROGRESS
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 from markdownflow import InteractionParser
@@ -117,9 +121,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         preview_mode = preview == "true"
         if preview_mode:
             require_shifu_preview_permission(app, user_bid, shifu_bid)
-        requested = require_requested_lesson_access(
-            app, **scope, preview_mode=preview_mode
-        )
+        require_requested_lesson_access(app, **scope, preview_mode=preview_mode)
         # Input eligibility follows the teaching attempt, even after republication.
         source = resolve_lesson_source(app, **scope, preview_mode=preview_mode)
         progress_statuses = (LEARN_STATUS_IN_PROGRESS,)
@@ -148,16 +150,20 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         ):
             raise_param_error("follow_up")
 
-        model = dictation_model(app, requested.course)
+        model = get_dictation_model(app)
         if model is None:
-            if not requested.course.dictation_enabled:
-                raise_error("server.learn.dictationDisabled")
             raise_error("server.learn.dictationUnavailable")
 
-        context = DictationContext(
-            **scope,
+        context = UsageContext(
+            user_bid=user_bid,
+            shifu_bid=shifu_bid,
+            outline_item_bid=outline_bid,
             progress_record_bid=anchor.progress_record_bid,
-            preview_mode=preview_mode or source.source.preview_mode,
+            usage_scene=(
+                BILL_USAGE_SCENE_PREVIEW
+                if preview_mode or source.source.preview_mode
+                else BILL_USAGE_SCENE_PROD
+            ),
         )
         # Only scalar context and the resolved model are needed while ASR runs.
         release_session_classified(source="lesson dictation")

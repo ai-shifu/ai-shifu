@@ -8,7 +8,7 @@ import { useCourseStore, useEnvStore } from '@/store';
 import { useSystemStore } from '@/store/use-system-store';
 import { useUserStore } from '@/store/use-user-store';
 import { getCourseInfo } from '@/api/course';
-import { useDictationEnabled } from '@/components/follow-up-dictation/dictation-availability';
+import { useDictationEnabled } from '@/components/dictation/dictation-availability';
 import { readLearningModeFromStorage } from './components/learning-mode-storage';
 import ChatLayout from './layout';
 import ChatPage from './page';
@@ -34,7 +34,7 @@ const mockCourseInfo = {
   course_price: 0,
   course_tts_enabled: false,
   default_listen_mode_enabled: false,
-  course_dictation_enabled: false,
+  dictation_available: false,
   course_is_owner: false,
 };
 const mockI18n = {
@@ -613,7 +613,7 @@ describe('course layout and page WeChat authorization integration', () => {
       ...onboardingStatus,
       should_show: false,
     });
-    const settings = { ...mockCourseInfo, course_dictation_enabled: true };
+    const settings = { ...mockCourseInfo, dictation_available: true };
     jest.mocked(getCourseInfo).mockResolvedValue(settings);
     function AnswerInput() {
       return useDictationEnabled() ? <span data-testid='recorder' /> : null;

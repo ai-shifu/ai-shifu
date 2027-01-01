@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from .contracts import (
     TranscriptionError as TranscriptionError,
@@ -17,13 +17,11 @@ from .contracts import (
 from .contracts import (
     TranscriptionUsage as TranscriptionUsage,
 )
-from .dashscope import bind_dashscope
-from .litellm_adapter import bind_litellm
 
 if TYPE_CHECKING:
     from flask import Flask
 
-    from .contracts import AdapterFactory, Transcriber
+    from .contracts import AdapterFactory, ConfigReader, Transcriber
 
 
 @dataclass(frozen=True)
@@ -35,12 +33,18 @@ class ResolvedDictationModel:
     transcribe: Transcriber = field(repr=False)
 
 
-_ADAPTERS: dict[str, AdapterFactory] = {"dashscope": bind_dashscope}
+def _bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
+    from .dashscope import bind_dashscope
+
+    return bind_dashscope(read, model)
+
+
+_ADAPTERS: dict[str, AdapterFactory] = {"dashscope": _bind_dashscope}
 _EXTENSION = "dictation_model"
 
 
 def register_dictation(app: Flask) -> None:
-    """Validate local settings once. A blank model disables all course switches."""
+    """Bind only the selected adapter. Blank sites need no speech transport."""
     read = app.config.get
     configured = str(read("DICTATION_MODEL_ID") or "").strip()
     app.extensions[_EXTENSION] = None
@@ -55,7 +59,12 @@ def register_dictation(app: Flask) -> None:
         and not any(char.isspace() for char in configured)
     ):
         native = _ADAPTERS.get(provider)
-        transcribe = native(read, model) if native else bind_litellm(read, configured)
+        if native:
+            transcribe = native(read, model)
+        else:
+            from .litellm_adapter import bind_litellm
+
+            transcribe = bind_litellm(read, configured)
         if transcribe is not None:
             app.extensions[_EXTENSION] = ResolvedDictationModel(
                 provider, model, transcribe
@@ -69,14 +78,3 @@ def register_dictation(app: Flask) -> None:
 def get_dictation_model(app: Flask) -> ResolvedDictationModel | None:
     """Return the current worker's model without consulting course or user input."""
     return app.extensions.get(_EXTENSION)
-
-
-def dictation_status(app: Flask) -> Literal["disabled", "unavailable", "ready"]:
-    """Expose only the deployment status to the course editor."""
-    if get_dictation_model(app) is not None:
-        return "ready"
-    return (
-        "unavailable"
-        if str(app.config.get("DICTATION_MODEL_ID") or "").strip()
-        else "disabled"
-    )

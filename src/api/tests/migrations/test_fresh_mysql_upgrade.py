@@ -81,6 +81,18 @@ def test_alembic_migrations_have_single_head() -> None:
             "a3fd32111965",
             ("ADD COLUMN dictation_model_slot VARCHAR(9) NOT NULL DEFAULT '1'",),
         ),
+        (
+            "upgrade",
+            "57f101ad3509",
+            "645e9e48db55",
+            ("DROP COLUMN dictation_enabled;",),
+        ),
+        (
+            "downgrade",
+            "645e9e48db55",
+            "57f101ad3509",
+            ("ADD COLUMN dictation_enabled SMALLINT NOT NULL DEFAULT '0'",),
+        ),
     ],
 )
 def test_course_dictation_offline_mysql_sql(
@@ -831,12 +843,18 @@ def test_mysql_outline_prompt_migration_recovers_between_alters() -> None:
 
 @pytest.mark.parametrize(
     "starting_revision",
-    ["cd0e94cc68b1", "98954a1483d0", "90d978906df5", "4d717f6a35dc", "a3fd32111965"],
+    [
+        "cd0e94cc68b1",
+        "98954a1483d0",
+        "90d978906df5",
+        "4d717f6a35dc",
+        "a3fd32111965",
+        "57f101ad3509",
+    ],
 )
-def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) -> None:
-    """Preserve activation without retaining the legacy model or slot."""
+def test_existing_courses_upgrade_to_site_dictation(starting_revision: str) -> None:
+    """Keep course data and discard obsolete dictation settings."""
     has_settings = starting_revision in {"4d717f6a35dc", "a3fd32111965"}
-    expected_activation = int(has_settings)
     base_uri = _get_base_mysql_uri()
     temp_uri, database_name = _create_temp_database(base_uri)
     env = {**os.environ, "SQLALCHEMY_DATABASE_URI": temp_uri}
@@ -874,6 +892,8 @@ def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) ->
                 }
                 if starting_revision == "98954a1483d0":
                     row["dictation_model"] = "openai/synthetic-prototype"
+                if starting_revision == "57f101ad3509":
+                    row.update(dictation_enabled=1)
                 if has_settings:
                     row.update(dictation_enabled=1, dictation_model_slot="3")
                 # Supply placeholders for older columns lacking SQL defaults.
@@ -888,6 +908,10 @@ def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) ->
                         ),
                     )
                 conn.execute(courses.insert(), row)
+            if starting_revision == "57f101ad3509":
+                conn.execute(
+                    text("ALTER TABLE shifu_draft_shifus DROP COLUMN dictation_enabled")
+                )
             if starting_revision == "a3fd32111965":
                 # Simulate a crash between the two MySQL ALTERs.
                 conn.execute(
@@ -904,14 +928,14 @@ def test_existing_courses_upgrade_to_opt_in_dictation(starting_revision: str) ->
                 courses = Table(table_name, MetaData(), autoload_with=conn)
                 assert "dictation_model" not in courses.c
                 assert "dictation_model_slot" not in courses.c
+                assert "dictation_enabled" not in courses.c
                 assert conn.execute(
                     select(
                         courses.c.title,
                         courses.c.llm,
                         courses.c.ask_llm,
-                        courses.c.dictation_enabled,
                     )
-                ).one() == ("Keep course", "2", "4", expected_activation)
+                ).one() == ("Keep course", "2", "4")
     finally:
         engine.dispose()
         _drop_temp_database(base_uri, database_name)

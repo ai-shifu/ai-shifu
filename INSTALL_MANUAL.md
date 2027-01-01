@@ -503,9 +503,9 @@ use its API key, for example `OPENAI_API_KEY` for OpenAI.
 DICTATION_MODEL_ID=openai/gpt-transcribe
 ```
 
-Restart API workers or recreate Compose containers. In Course Settings,
-enable dictation and publish the course. Recordings go to the configured
-provider and may incur charges. The default hourly limits are 30 attempts
+Restart API workers or recreate Compose containers. Dictation is available
+in written follow-ups and editable lesson answers across all courses without
+republishing. Recordings go to the provider and may incur charges. The default hourly limits are 30 attempts
 per learner (`DICTATION_USER_HOURLY_LIMIT`) and 600 across the site
 (`DICTATION_SITE_HOURLY_LIMIT`).
 

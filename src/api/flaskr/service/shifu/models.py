@@ -229,13 +229,6 @@ class DraftShifu(db.Model):
         default="{}",
         comment='Ask provider config JSON, e.g. {"provider":"llm","mode":"provider_then_llm","config":{}}',
     )
-    dictation_enabled = Column(
-        SmallInteger,
-        nullable=False,
-        default=0,
-        server_default="0",
-        comment="Course dictation activation",
-    )
     price = Column(DECIMAL(10, 2), nullable=False, default=0, comment="Shifu price")
 
     # TTS Configuration
@@ -340,7 +333,6 @@ class DraftShifu(db.Model):
             llm_system_prompt=self.llm_system_prompt,
             ask_enabled_status=self.ask_enabled_status,
             ask_llm=self.ask_llm,
-            dictation_enabled=self.dictation_enabled,
             ask_llm_temperature=self.ask_llm_temperature,
             ask_llm_system_prompt=self.ask_llm_system_prompt,
             ask_provider_config=self.ask_provider_config,
@@ -374,7 +366,6 @@ class DraftShifu(db.Model):
             and self.llm_system_prompt == other.llm_system_prompt
             and self.ask_enabled_status == other.ask_enabled_status
             and self.ask_llm == other.ask_llm
-            and self.dictation_enabled == other.dictation_enabled
             and compare_decimal(self.ask_llm_temperature, other.ask_llm_temperature)
             and self.ask_llm_system_prompt == other.ask_llm_system_prompt
             and self.ask_provider_config == other.ask_provider_config
@@ -660,13 +651,6 @@ class PublishedShifu(db.Model):
         nullable=False,
         default="{}",
         comment='Ask provider config JSON, e.g. {"provider":"llm","mode":"provider_then_llm","config":{}}',
-    )
-    dictation_enabled = Column(
-        SmallInteger,
-        nullable=False,
-        default=0,
-        server_default="0",
-        comment="Course dictation activation",
     )
     price = Column(DECIMAL(10, 2), nullable=False, default=0, comment="Shifu price")
 

@@ -134,7 +134,6 @@ def lesson(
         create_user_entity(user_bid=learner, identify=learner, nickname="Learner")
         token = generate_token(app, learner)
         draft = DraftShifu.query.filter_by(shifu_bid=course.course_bid).one()
-        draft.dictation_enabled = True
         draft.ask_enabled_status = ASK_MODE_DISABLE
         db.session.add(
             AiCourseAuth(
@@ -183,7 +182,6 @@ def lesson(
     adapters.register_dictation(app)
     redis = Mock()
     redis.eval.return_value = 1
-    redis.ping.return_value = True
     monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)
     monkeypatch.setattr(dictation, "bounded_redis_client", nullcontext)
     return Lesson(
@@ -300,14 +298,13 @@ def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(
         frames = []
 
         def stall() -> None:
-            for _ in range(2):
-                connection, _ = listener.accept()
-                with connection:
-                    connection.settimeout(4)
-                    data = b""
-                    while chunk := connection.recv(8192):
-                        data += chunk
-                    frames.append(data)
+            connection, _ = listener.accept()
+            with connection:
+                connection.settimeout(4)
+                data = b""
+                while chunk := connection.recv(8192):
+                    data += chunk
+                frames.append(data)
 
         worker = Thread(target=stall, daemon=True)
         worker.start()
@@ -323,11 +320,11 @@ def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(
         )
         elapsed = monotonic() - start
         assert record["elements"]
-        assert record["dictation_enabled"] is False
+        assert not frames
         assert elapsed < 2.5
         assert lesson.upload().get_json()["code"] != 0
         worker.join(5)
-        assert len(frames) == 2
+        assert len(frames) == 1
         assert sum(frame.count(b"EVAL") for frame in frames) == 1
         lesson.provider.assert_not_called()
 
@@ -502,54 +499,66 @@ def test_dictation_does_not_admit_or_charge_course_credits(
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
-def test_suspended_dictation_skips_microphone_checks_when_loading_history(
+def test_site_model_adds_no_queries_or_redis_probes_to_reads(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", "")
-    adapters.register_dictation(lesson.app)
-    check_access = Mock()
-    monkeypatch.setattr(
-        "flaskr.service.learn.agent.lesson_entry.require_requested_lesson_access",
-        check_access,
-    )
-    record = _read_publication(lesson, f"/records/{lesson.outline}")
-    check_access.assert_not_called()
-    assert record["dictation_enabled"] is False
-    assert record["elements"]
+    records = f"/records/{lesson.outline}"
+    with lesson.app.app_context():
+        engine = db.engine
+    queries: list[str] = []
+
+    def trace(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        if statement.lstrip().upper().startswith("SELECT"):
+            queries.append(statement)
+
+    def read() -> tuple[dict, dict, list[str]]:
+        queries.clear()
+        course = _read_publication(lesson)
+        record = _read_publication(lesson, records)
+        return course, record, list(queries)
+
+    # Warm the session before comparing the same two requests.
+    read()
+    event.listen(engine, "before_cursor_execute", trace)
+    try:
+        with monkeypatch.context() as disabled:
+            disabled.setitem(lesson.app.extensions, "dictation_model", None)
+            off, history, baseline = read()
+        on, active, actual = read()
+    finally:
+        event.remove(engine, "before_cursor_execute", trace)
+    assert actual == baseline
+    assert off["dictation_enabled"] is False
+    assert on["dictation_enabled"] is True
+    assert "dictation_enabled" not in history
+    assert "dictation_enabled" not in active
+    assert history["elements"]
+    assert "is_dictation_anchor" not in history["elements"][0]
+    assert active["elements"][0]["is_dictation_anchor"] is True
     lesson.redis.ping.assert_not_called()
+    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
-def test_preview_availability_stays_current_and_respects_deployment_suspension(
-    lesson: Lesson,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    url = f"/api/learn/shifu/{lesson.course}/records/{lesson.outline}?preview_mode=true"
-
-    def read_record() -> dict:
-        return (
+def test_preview_uses_site_readiness_without_probing_redis(lesson: Lesson) -> None:
+    lesson.redis.ping.side_effect = RedisConnectionError()
+    url = f"/api/learn/shifu/{lesson.course}"
+    for suffix in ("", f"/records/{lesson.outline}"):
+        data = (
             lesson.app.test_client()
             .get(
-                url,
+                f"{url}{suffix}?preview_mode=true",
                 base_url=ORIGIN,
                 headers={"Token": lesson.token},
             )
             .get_json()["data"]
         )
-
-    record = read_record()
-    assert record["dictation_enabled"] is True
-    assert record["elements"][0]["is_dictation_anchor"] is True
-
-    lesson.redis.ping.side_effect = RedisConnectionError()
-    assert read_record()["dictation_enabled"] is False
-
-    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", "")
-    adapters.register_dictation(lesson.app)
-    assert read_record()["dictation_enabled"] is False
-    assert lesson.upload().get_json()["code"] != 0
+        if suffix:
+            assert data["elements"][0]["is_dictation_anchor"] is True
+        else:
+            assert data["dictation_enabled"] is True
+    lesson.redis.ping.assert_not_called()
     lesson.provider.assert_not_called()
-    lesson.redis.eval.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -595,51 +604,26 @@ def _publish(lesson: Lesson) -> None:
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
 @pytest.mark.parametrize("kind", ["interaction", "follow_up"])
-def test_publication_controls_both_inputs_without_restarting_the_attempt(
+def test_republication_keeps_the_model_and_original_input_permissions(
     lesson: Lesson, kind: str
 ) -> None:
-    records = f"/records/{lesson.outline}"
     with lesson.app.app_context(), unit_of_work():
-        # The pinned attempt permits questions. Later publications disable them.
+        # The pinned attempt permits questions. The next publication disables them.
         original = PublishedShifu.query.filter_by(shifu_bid=lesson.course).one()
         original.ask_enabled_status = ASK_MODE_ENABLE
-        draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
-        draft.dictation_enabled = False
-
+    records = f"/records/{lesson.outline}"
     before = _read_publication(lesson, records)
-    assert before["dictation_enabled"] is True
+    _publish(lesson)
+    after = _read_publication(lesson, records)
     assert _read_publication(lesson)["dictation_enabled"] is True
+    assert after["elements"] == before["elements"]
+    assert after["follow_up_mode"] == before["follow_up_mode"] == "text"
     assert (
-        lesson.upload(preview_mode="true", input_kind=kind).get_json()["code"]
-        == ERROR_CODE["server.learn.dictationDisabled"]
+        lesson.upload(input_kind=kind, dictation_enabled="false").get_json()["code"]
+        == 0
     )
-    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
     assert lesson.provider.call_args.args[0] == "selected"
-    _usage_rows(lesson, 1)
-
-    _publish(lesson)
-    assert _read_publication(lesson)["dictation_enabled"] is False
-    disabled = _read_publication(lesson, records)
-    assert disabled["dictation_enabled"] is False
-    assert disabled["elements"] == before["elements"]
-    assert disabled["follow_up_mode"] == before["follow_up_mode"] == "text"
-    rejected = lesson.upload(input_kind=kind).get_json()
-    assert rejected["code"] == ERROR_CODE["server.learn.dictationDisabled"]
-    lesson.redis.eval.assert_called_once()
-    lesson.provider.assert_called_once()
-    _usage_rows(lesson, 1)
-
-    with lesson.app.app_context(), unit_of_work():
-        draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
-        draft.dictation_enabled = True
-    _publish(lesson)
-    assert _read_publication(lesson)["dictation_enabled"] is True
-    assert _read_publication(lesson, records)["dictation_enabled"] is True
-    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
-    assert lesson.provider.call_args.args[0] == "selected"
-    rows = _usage_rows(lesson, 2)
-    assert {row.progress_record_bid for row in rows} == {lesson.progress}
-    assert {row.model for row in rows} == {"selected"}
+    assert _usage_rows(lesson, 1)[0].progress_record_bid == lesson.progress
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
@@ -650,10 +634,8 @@ def test_invalid_or_missing_site_model_rejects_before_quota(
     monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", model_id)
     adapters.register_dictation(lesson.app)
     assert _read_publication(lesson)["dictation_enabled"] is False
-    assert (
-        _read_publication(lesson, f"/records/{lesson.outline}")["dictation_enabled"]
-        is False
-    )
+    history = _read_publication(lesson, f"/records/{lesson.outline}")
+    assert "is_dictation_anchor" not in history["elements"][0]
     rejected = lesson.upload().get_json()
     assert rejected["code"] == ERROR_CODE["server.learn.dictationUnavailable"]
     lesson.redis.eval.assert_not_called()
@@ -669,26 +651,22 @@ def test_invalid_or_missing_site_model_rejects_before_quota(
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
-def test_republishing_during_dispatch_only_changes_the_next_request(
-    lesson: Lesson,
+def test_site_suspension_only_changes_the_next_request(
+    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with lesson.app.app_context(), unit_of_work():
-        draft = DraftShifu.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
-        draft.dictation_enabled = False
-
-    def republish(*_args: object) -> TranscriptionResult:
-        _publish(lesson)
+    def suspend(*_args: object) -> TranscriptionResult:
+        monkeypatch.setitem(lesson.app.extensions, "dictation_model", None)
         return TranscriptionResult("In flight")
 
-    lesson.provider.side_effect = republish
+    lesson.provider.side_effect = suspend
     assert lesson.upload().get_json()["data"] == {"text": "In flight"}
     assert _usage_rows(lesson, 1)[0].model == "selected"
-    lesson.provider.side_effect = None
     assert (
         lesson.upload().get_json()["code"]
-        == ERROR_CODE["server.learn.dictationDisabled"]
+        == ERROR_CODE["server.learn.dictationUnavailable"]
     )
     lesson.provider.assert_called_once()
+    lesson.redis.eval.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -709,6 +687,25 @@ def test_rejected_inputs_do_not_reserve_or_dispatch(
     lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
     _usage_rows(lesson, 0)
+
+
+@pytest.mark.parametrize("lesson", [False], indirect=True)
+@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
+def test_site_wide_dictation_never_borrows_another_learners_input(
+    lesson: Lesson, kind: str
+) -> None:
+    other = uuid4().hex
+    with lesson.app.app_context(), unit_of_work():
+        create_user_entity(user_bid=other, identify=other, nickname="Other")
+        token = generate_token(lesson.app, other)
+        course = PublishedShifu.query.filter_by(
+            shifu_bid=lesson.course, deleted=0
+        ).one()
+        course.ask_enabled_status = ASK_MODE_ENABLE
+    assert lesson.upload(token=token, input_kind=kind).get_json()["code"] != 0
+    lesson.redis.eval.assert_not_called()
+    lesson.provider.assert_not_called()
+    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
 
 
 @pytest.mark.parametrize(
@@ -770,9 +767,7 @@ def test_full_lesson_dictation_matches_ordinary_access(
         assert response.get("data") == {"text": "Editable text."}
 
 
-@pytest.mark.parametrize(
-    "case", ["revoked_preview", "disabled_course", "reset", "completed", "advanced"]
-)
+@pytest.mark.parametrize("case", ["revoked_preview", "reset", "completed", "advanced"])
 def test_a_stale_or_unauthorized_control_cannot_dispatch(
     lesson: Lesson, case: str
 ) -> None:
@@ -789,9 +784,6 @@ def test_a_stale_or_unauthorized_control_cannot_dispatch(
                 course_id=lesson.course, user_id=lesson.learner
             ).one()
             permission.status = 0
-        elif case == "disabled_course":
-            course = DraftShifu.query.filter_by(shifu_bid=lesson.course).one()
-            course.dictation_enabled = False
         elif case == "advanced":
             anchor = LearnGeneratedElement.query.filter_by(
                 element_bid=lesson.anchor

@@ -6,7 +6,7 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { transcribeFollowUp, type DictationTarget } from '@/api/learning';
+import { transcribeInput, type DictationTarget } from '@/api/learning';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { useExclusiveAudio } from '@/hooks/use-exclusive-audio';
 import { useTracking } from '@/hooks/use-tracking';
@@ -24,7 +24,6 @@ type Attempt = {
 };
 
 const DICTATION_RATE_LIMITED = 4024;
-const DICTATION_DISABLED = 4025;
 const DICTATION_UNAVAILABLE = 4026;
 const MAX_CAPTURE_SECONDS = 120;
 const PCM_BYTES_PER_SECOND = 16000 * 2;
@@ -40,7 +39,7 @@ function joinWords(left: string, right: string) {
   return left + (gap ? ' ' : '') + right;
 }
 
-export function useFollowUpDictation({
+export function useDictation({
   enabled,
   container,
   mode,
@@ -196,12 +195,9 @@ export function useFollowUpDictation({
         const code =
           error instanceof Error && 'code' in error ? error.code : undefined;
         let title: string;
-        if (code === DICTATION_DISABLED || code === DICTATION_UNAVAILABLE) {
+        if (code === DICTATION_UNAVAILABLE) {
           onUnavailable?.();
-          title =
-            code === DICTATION_DISABLED
-              ? t('server.learn.dictationDisabled')
-              : t('server.learn.dictationUnavailable');
+          title = t('server.learn.dictationUnavailable');
         } else if (code === DICTATION_RATE_LIMITED) {
           title = t('server.learn.dictationRateLimited');
         } else if (
@@ -242,7 +238,7 @@ export function useFollowUpDictation({
         const pcm = new Blob(parts, { type: 'audio/pcm' });
         parts.length = 0;
         timer = window.setTimeout(() => end('failed'), UPLOAD_TIMEOUT_MS);
-        const result = await transcribeFollowUp(target, pcm, signal);
+        const result = await transcribeInput(target, pcm, signal);
         if (stale()) return;
         if (typeof result?.text !== 'string') return end('failed');
         const text = result.text.trim();

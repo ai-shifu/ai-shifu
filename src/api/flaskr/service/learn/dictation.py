@@ -1,11 +1,10 @@
-"""Authorize a single transient transcription against the course's bound slot."""
+"""Admit and meter one transient transcription using the site model."""
 
 from __future__ import annotations
 
 import io
 import wave
 from concurrent.futures import CancelledError, Future
-from dataclasses import dataclass
 from threading import BoundedSemaphore, Lock, Thread
 from time import monotonic, time
 from typing import TYPE_CHECKING
@@ -13,22 +12,16 @@ from typing import TYPE_CHECKING
 from flaskr.api.dictation import (
     TranscriptionError,
     TranscriptionResult,
-    get_dictation_model,
 )
 from flaskr.common.config import get_redis_key_prefix
 from flaskr.dao import bounded_redis_client, get_redis_client
 from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.metering.api import UsageContext, record_transcription_usage
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
-)
 from redis.exceptions import RedisError
 
 if TYPE_CHECKING:
     from flask import Flask
     from flaskr.api.dictation import ResolvedDictationModel
-    from flaskr.service.shifu.models import DraftShifu, PublishedShifu
     from werkzeug.datastructures import FileStorage
 
 SAMPLE_RATE = 16_000
@@ -48,40 +41,6 @@ redis.call('EXPIREAT', KEYS[1], ARGV[3])
 redis.call('EXPIREAT', KEYS[2], ARGV[3])
 return 1
 """
-
-
-@dataclass(frozen=True)
-class DictationContext:
-    """Authorized learner, lesson and course revision context for execution."""
-
-    user_bid: str
-    shifu_bid: str
-    outline_bid: str
-    progress_record_bid: str
-    preview_mode: bool
-
-
-def dictation_model(
-    app: Flask, course: DraftShifu | PublishedShifu
-) -> ResolvedDictationModel | None:
-    """Resolve a usable binding from the authorized course row."""
-    if not getattr(course, "dictation_enabled", False):
-        return None
-    return get_dictation_model(app)
-
-
-def dictation_available(app: Flask, course: DraftShifu | PublishedShifu) -> bool:
-    """Check readiness without spending or promising a quota reservation."""
-    if dictation_model(app, course) is None:
-        return False
-    client = get_redis_client()
-    if client is None:
-        return False
-    try:
-        with bounded_redis_client(client) as connection:
-            return bool(connection.ping())
-    except RedisError:
-        return False
 
 
 def reserve_dictation(app: Flask, user_bid: str) -> None:
@@ -166,7 +125,7 @@ def _invoke(
 
 def transcribe_recording(
     app: Flask,
-    context: DictationContext,
+    context: UsageContext,
     recording: FileStorage,
     model: ResolvedDictationModel,
 ) -> str:
@@ -196,17 +155,7 @@ def transcribe_recording(
             outcome = "transcribed" if result.text else "no_speech"
         record_transcription_usage(
             app,
-            UsageContext(
-                user_bid=context.user_bid,
-                shifu_bid=context.shifu_bid,
-                outline_item_bid=context.outline_bid,
-                progress_record_bid=context.progress_record_bid,
-                usage_scene=(
-                    BILL_USAGE_SCENE_PREVIEW
-                    if context.preview_mode
-                    else BILL_USAGE_SCENE_PROD
-                ),
-            ),
+            context,
             provider=model.provider,
             model=model.model,
             outcome=outcome,

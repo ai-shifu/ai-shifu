@@ -10,7 +10,6 @@ from unittest.mock import Mock
 import pytest
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
-from flaskr.i18n import _
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.shifu import shifu_import_export_funcs as transfers
 from flaskr.service.shifu.models import DraftOutlineItem, DraftShifu, LogDraftStruct
@@ -112,102 +111,22 @@ def _file(payload: object) -> FileStorage:
     )
 
 
-@pytest.mark.parametrize(("enabled", "slot"), [(False, "7"), (True, "3")])
-def test_dictation_round_trip_preserves_activation_and_discards_legacy_slot(
-    app: object,
-    import_owner: str,
-    tmp_path: Path,
-    enabled: bool,
-    slot: str,
+@pytest.mark.parametrize("enabled", [False, True])
+def test_legacy_course_speech_settings_are_ignored(
+    app: object, import_owner: str, tmp_path: Path, enabled: bool
 ) -> None:
     payload = _payload()
-    payload["shifu"].update(dictation_enabled=enabled, dictation_model_slot=slot)
+    payload["shifu"].update(
+        dictation_enabled=enabled,
+        dictation_model="openai/obsolete",
+        dictation_model_slot="3",
+    )
     bid = transfers.import_shifu(app, None, _file(payload), import_owner)
-
+    transfers.import_shifu(app, bid, _file(payload), import_owner)
     path = tmp_path / "course.json"
     transfers.export_shifu(app, bid, str(path))
-    package = json.loads(path.read_text())
-    assert package["shifu"]["dictation_enabled"] is enabled
-    assert "dictation_model_slot" not in package["shifu"]
-
-    target = uuid.uuid4().hex
-    assert transfers.import_shifu(app, target, _file(package), import_owner) == target
-    transfers.export_shifu(app, target, str(path))
-    copied = json.loads(path.read_text())["shifu"]
-    assert copied["dictation_enabled"] is enabled
-    assert "dictation_model_slot" not in copied
-
-
-@pytest.mark.parametrize(
-    ("updates", "enabled"),
-    [
-        ({}, True),
-        ({"dictation_enabled": False}, False),
-        ({"dictation_model_slot": "7"}, True),
-        ({"dictation_enabled": False, "dictation_model_slot": "7"}, False),
-    ],
-)
-def test_reimport_preserves_activation_unless_explicitly_changed(
-    app: object,
-    import_owner: str,
-    tmp_path: Path,
-    updates: dict,
-    enabled: bool,
-) -> None:
-    payload = _payload()
-    payload["shifu"].update(dictation_enabled=True, dictation_model_slot="3")
-    bid = transfers.import_shifu(app, None, _file(payload), import_owner)
-
-    replacement = _payload()
-    replacement["shifu"].update(updates)
-    assert transfers.import_shifu(app, bid, _file(replacement), import_owner) == bid
-
-    path = tmp_path / "reimport.json"
-    transfers.export_shifu(app, bid, str(path))
-    current = json.loads(path.read_text())["shifu"]
-    assert current["dictation_enabled"] is enabled
-    assert "dictation_model_slot" not in current
-
-
-@pytest.mark.parametrize(
-    "fields",
-    [
-        {"dictation_enabled": "false"},
-        {"dictation_enabled": None},
-    ],
-)
-def test_import_rejects_invalid_dictation_settings(
-    app: object,
-    import_owner: str,
-    fields: dict,
-) -> None:
-    payload = _payload()
-    payload["shifu"].update(fields)
-    with pytest.raises(AppError) as raised:
-        transfers.import_shifu(app, None, _file(payload), import_owner)
-    assert raised.value.message == _("server.shifu.importFileInvalid")
-
-
-@pytest.mark.parametrize("use_explicit_bid", [False, True])
-def test_old_package_defaults_dictation_to_off(
-    app: object,
-    import_owner: str,
-    tmp_path: Path,
-    use_explicit_bid: bool,
-) -> None:
-    target = uuid.uuid4().hex if use_explicit_bid else None
-    payload = _payload()
-    payload["shifu"]["dictation_model"] = "openai/prototype-asr"
-    bid = transfers.import_shifu(app, target, _file(payload), import_owner)
-    if use_explicit_bid:
-        assert bid == target
-
-    path = tmp_path / "legacy.json"
-    transfers.export_shifu(app, bid, str(path))
     course = json.loads(path.read_text())["shifu"]
-    assert course["dictation_enabled"] is False
-    assert "dictation_model_slot" not in course
-    assert "dictation_model" not in course
+    assert not any(key.startswith("dictation_") for key in course)
 
 
 def test_import_remaps_relationships_and_exports_only_the_persisted_history_tree(

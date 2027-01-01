@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { transcribeFollowUp } from '@/api/learning';
+import { transcribeInput } from '@/api/learning';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { DictationAvailability } from './dictation-availability';
 import { LessonAnswerDictation } from './LessonAnswerDictation';
@@ -9,7 +9,7 @@ const mockTrackEvent = jest.fn();
 jest.mock('@/hooks/use-tracking', () => ({
   useTracking: () => ({ trackEvent: mockTrackEvent }),
 }));
-jest.mock('@/api/learning', () => ({ transcribeFollowUp: jest.fn() }));
+jest.mock('@/api/learning', () => ({ transcribeInput: jest.fn() }));
 jest.mock('@/store/use-user-store', () => {
   const guest = { userInfo: undefined };
   return {
@@ -89,7 +89,7 @@ let frame: (pcm: ArrayBuffer) => void;
 
 beforeEach(() => {
   mockTrackEvent.mockReset();
-  jest.mocked(transcribeFollowUp).mockReset();
+  jest.mocked(transcribeInput).mockReset();
   jest
     .spyOn(LiveVoiceAskAudio, 'requestMicrophone')
     .mockResolvedValue(mediaStream);
@@ -134,7 +134,7 @@ it.each(['read', 'listen'] as const)(
         return mediaStream;
       });
     jest
-      .mocked(transcribeFollowUp)
+      .mocked(transcribeInput)
       .mockResolvedValue({ text: 'private transcript' });
     render(<EditableAnswer mode={mode} />);
     const draft = screen.getByRole<HTMLTextAreaElement>('textbox');
@@ -144,7 +144,7 @@ it.each(['read', 'listen'] as const)(
       fireEvent.click(screen.getByRole('button', { name: stopName })),
     );
     expect(draft).toHaveValue('private draft private transcript');
-    expect(transcribeFollowUp).toHaveBeenCalledTimes(1);
+    expect(transcribeInput).toHaveBeenCalledTimes(1);
     expect(mockTrackEvent.mock.calls).toEqual([
       ['learner_answer_dictation_attempt', { mode }],
       [
@@ -156,7 +156,7 @@ it.each(['read', 'listen'] as const)(
 );
 
 it('omits preview events and still returns the transcript for editing', async () => {
-  jest.mocked(transcribeFollowUp).mockResolvedValue({ text: 'preview edit' });
+  jest.mocked(transcribeInput).mockResolvedValue({ text: 'preview edit' });
   render(<EditableAnswer preview />);
   const draft = screen.getByRole<HTMLTextAreaElement>('textbox');
   draft.select();
@@ -179,7 +179,7 @@ it('tracks one failure when permission is denied and leaves the draft unchanged'
     fireEvent.click(screen.getByRole('button', { name: micName })),
   );
   expect(screen.getByRole('textbox')).toHaveValue('private draft');
-  expect(transcribeFollowUp).not.toHaveBeenCalled();
+  expect(transcribeInput).not.toHaveBeenCalled();
   expect(mockTrackEvent.mock.calls).toEqual([
     ['learner_answer_dictation_attempt', { mode: 'listen' }],
     [
@@ -189,12 +189,12 @@ it('tracks one failure when permission is denied and leaves the draft unchanged'
   ]);
 });
 
-it.each([4025, 4026, 4024, 1000])(
-  'reports a single failed transcription and only hides course dictation for configuration errors (%i)',
+it.each([4026, 4024, 1000])(
+  'reports a single failed transcription and only hides dictation for configuration errors (%i)',
   async code => {
     const onUnavailable = jest.fn();
     jest
-      .mocked(transcribeFollowUp)
+      .mocked(transcribeInput)
       .mockRejectedValue(Object.assign(new Error('private detail'), { code }));
     render(
       <DictationAvailability
@@ -208,10 +208,8 @@ it.each([4025, 4026, 4024, 1000])(
     await act(async () =>
       fireEvent.click(screen.getByRole('button', { name: stopName })),
     );
-    expect(onUnavailable).toHaveBeenCalledTimes(
-      code === 4025 || code === 4026 ? 1 : 0,
-    );
-    expect(transcribeFollowUp).toHaveBeenCalledTimes(1);
+    expect(onUnavailable).toHaveBeenCalledTimes(code === 4026 ? 1 : 0);
+    expect(transcribeInput).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('textbox')).toHaveValue('private draft');
     expect(mockTrackEvent.mock.calls).toEqual([
       ['learner_answer_dictation_attempt', { mode: 'read' }],
@@ -224,7 +222,7 @@ it.each([4025, 4026, 4024, 1000])(
 );
 
 it('tracks one cancellation when Stop returns no speech', async () => {
-  jest.mocked(transcribeFollowUp).mockResolvedValue({ text: '' });
+  jest.mocked(transcribeInput).mockResolvedValue({ text: '' });
   render(<EditableAnswer />);
   await startSpeech();
   await act(async () =>
@@ -259,7 +257,7 @@ it.each([
     let signal: AbortSignal | undefined;
     let finish!: (result: { text: string }) => void;
     jest
-      .mocked(transcribeFollowUp)
+      .mocked(transcribeInput)
       .mockImplementation((_target, _pcm, uploadSignal) => {
         signal = uploadSignal;
         return new Promise(resolve => {

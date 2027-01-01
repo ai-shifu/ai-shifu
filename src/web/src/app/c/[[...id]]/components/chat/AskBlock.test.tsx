@@ -12,7 +12,7 @@ import chineseCore from '@i18n/zh-CN/common/core.json';
 import AskBlock from './AskBlock';
 import { AppContext } from '../app-context';
 import { BLOCK_TYPE, SSE_OUTPUT_TYPE } from '@/api/learning';
-import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
+import { DictationAvailability } from '@/components/dictation/dictation-availability';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { toast, toastOnce } from '@/hooks/use-toast';
 import { useAskStateStore } from './use-ask-state-store';
@@ -252,7 +252,7 @@ jest.mock('@/api/learning', () => ({
   checkIsRunning: (...args: unknown[]) => mockCheckIsRunning(...args),
   getRunMessage: (...args: unknown[]) => mockGetRunMessage(...args),
   uploadLearnerImage: (...args: unknown[]) => mockUploadLearnerImage(...args),
-  transcribeFollowUp: (...args: unknown[]) => mockTranscribe(...args),
+  transcribeInput: (...args: unknown[]) => mockTranscribe(...args),
 }));
 
 type Listener = (event?: Event) => void;

@@ -293,8 +293,8 @@ def _require_access(
 
 def require_requested_lesson_access(
     app: Flask, *, user_bid: str, shifu_bid: str, outline_bid: str, preview_mode: bool
-) -> ResolvedLessonSource:
-    """Return the current entry after access checks, independently of the attempt."""
+) -> None:
+    """Check the entry's purchase requirements independently of the attempt's source."""
     requested = resolve_requested_lesson_source(
         shifu_bid=shifu_bid, outline_bid=outline_bid, preview_mode=preview_mode
     )
@@ -305,7 +305,6 @@ def require_requested_lesson_access(
         outline=requested.outline,
         preview_mode=preview_mode,
     )
-    return requested
 
 
 def _resolve_ordinary_lesson(

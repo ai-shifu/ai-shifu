@@ -7,10 +7,10 @@ import {
 } from 'react';
 import { Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import type { useFollowUpDictation } from './use-follow-up-dictation';
+import type { useDictation } from './use-dictation';
 import styles from './DictationBar.module.scss';
 
-type Dictation = ReturnType<typeof useFollowUpDictation>;
+type Dictation = ReturnType<typeof useDictation>;
 
 export function DictateButton({
   start,

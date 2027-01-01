@@ -55,7 +55,6 @@ def _make_draft(shifu_bid: str = "course-1") -> SimpleNamespace:
         ask_llm_temperature=Decimal("0.00"),
         ask_llm_system_prompt="",
         ask_provider_config="{}",
-        dictation_enabled=False,
     )
 
 

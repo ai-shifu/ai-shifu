@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Literal
 
 from flask import Flask, has_request_context, request
+from flaskr.api.dictation import get_dictation_model
 from flaskr.api.llm import is_live_ask_model_available
 from flaskr.api.llm.model_selection import selection_model
 from flaskr.api.tts import (
@@ -35,7 +36,6 @@ from flaskr.service.learn.agent.session_store import (
     stage_agent_session_discard,
 )
 from flaskr.service.learn.const import CONTEXT_INTERACTION_NEXT
-from flaskr.service.learn.dictation import dictation_available
 from flaskr.service.learn.elements.legacy_record_builder import (
     LegacyGeneratedBlockRecord,
     LegacyLearnRecord,
@@ -290,7 +290,7 @@ def get_shifu_info(
             price=str(shifu.price),
             keywords=shifu.keywords.split(",") if shifu.keywords else [],
             tts_enabled=tts_enabled,
-            dictation_enabled=dictation_available(app, shifu),
+            dictation_enabled=get_dictation_model(app) is not None,
             default_listen_mode_enabled=bool(
                 getattr(shifu, "default_listen_mode_enabled", 0)
             ),

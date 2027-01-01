@@ -16,15 +16,14 @@ export function DictationAvailability({
   onUnavailable?: () => void;
   children: ReactNode;
 }) {
-  const course = useContext(DictationContext);
-  // A lesson can restrict course availability. A stale record cannot restore
-  // the microphone after a configuration rejection on either input.
+  const site = useContext(DictationContext);
+  // A busy composer may temporarily suppress site-wide availability.
   const value = useMemo(
     () => ({
-      enabled: course ? course.enabled && enabled !== false : enabled === true,
-      onUnavailable: course?.onUnavailable ?? onUnavailable,
+      enabled: site ? site.enabled && enabled !== false : enabled === true,
+      onUnavailable: site?.onUnavailable ?? onUnavailable,
     }),
-    [course, enabled, onUnavailable],
+    [site, enabled, onUnavailable],
   );
   return (
     <DictationContext.Provider value={value}>

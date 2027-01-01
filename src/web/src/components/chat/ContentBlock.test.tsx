@@ -8,7 +8,7 @@ import { uploadLearnerImage } from '@/api/learning';
 import { waitFor } from '@testing-library/react';
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 
-jest.mock('@/components/follow-up-dictation/LessonAnswerDictation', () => ({
+jest.mock('@/components/dictation/LessonAnswerDictation', () => ({
   LessonAnswerDictation: () => null,
 }));
 

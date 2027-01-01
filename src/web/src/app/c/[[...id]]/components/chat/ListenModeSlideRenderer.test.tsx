@@ -29,7 +29,7 @@ afterEach(() => {
   mockAttachedImages.length = 0;
   mockImagesUploading = false;
 });
-jest.mock('@/components/follow-up-dictation/LessonAnswerDictation', () => ({
+jest.mock('@/components/dictation/LessonAnswerDictation', () => ({
   LessonAnswerDictation: () => null,
 }));
 

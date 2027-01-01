@@ -27,8 +27,8 @@ const lesson = {
 type Fixtures = {
   live?: boolean;
   microphone?: 'speech' | 'silence' | 'denied';
-  courseEnabled?: boolean;
-  lessonEnabled?: boolean;
+  siteEnabled?: boolean;
+  legacyLessonFlag?: boolean;
   locale?: string;
   transcribe?: (route: Route) => Promise<void>;
 };
@@ -106,7 +106,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
       description: 'Disposable course fixture',
       price: 0,
       tts_enabled: true,
-      dictation_enabled: options.courseEnabled ?? true,
+      dictation_enabled: options.siteEnabled ?? true,
       default_listen_mode_enabled: false,
       is_owner: false,
     },
@@ -124,8 +124,7 @@ async function openAsk(page: Page, options: Fixtures = {}) {
     },
     [`${courseApi}/records/${lessonId}`]: {
       elements: [record],
-      dictation_enabled:
-        'lessonEnabled' in options ? options.lessonEnabled : true,
+      dictation_enabled: options.legacyLessonFlag,
       follow_up_mode: mode,
     },
     [`${courseApi}/records/${lessonId}/reset-status`]: { can_reset: false },
@@ -329,15 +328,13 @@ test('quota rejection keeps the draft and sends no question', async ({
   expect(questions).toEqual([]);
 });
 
-test('a publication disabling dictation during capture rejects transcription and preserves typing', async ({
-  page,
-}) => {
+test('a site outage during capture preserves typing', async ({ page }) => {
   const { draft, mic, stop, uploads, questions, capture } = await openAsk(
     page,
     {
       transcribe: route =>
         route.fulfill({
-          json: { code: 4025, message: 'SYNTHETIC_UNSAFE_DETAIL' },
+          json: { code: 4026, message: 'SYNTHETIC_UNSAFE_DETAIL' },
         }),
     },
   );
@@ -350,10 +347,9 @@ test('a publication disabling dictation during capture rejects transcription and
   await page.waitForTimeout(500);
   await stop.click();
   await expect(
-    page.getByText(
-      'Dictation has been disabled for this course. You can still type.',
-      { exact: true },
-    ),
+    page.getByText('Dictation is currently unavailable. You can still type.', {
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(page.getByText('SYNTHETIC_UNSAFE_DETAIL')).toHaveCount(0);
   await expect(mic).toHaveCount(0);
@@ -420,12 +416,12 @@ test('silence never uploads or sends a previous draft', async ({ page }) => {
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });
 
-test('a stale lesson cannot enable the microphone on a disabled course', async ({
+test('stale lesson settings cannot enable an unconfigured site', async ({
   page,
 }) => {
   const { draft, mic, capture } = await openAsk(page, {
-    courseEnabled: false,
-    lessonEnabled: true,
+    siteEnabled: false,
+    legacyLessonFlag: true,
   });
   await expect(mic).toHaveCount(0);
   await draft.fill('Typing remains available');

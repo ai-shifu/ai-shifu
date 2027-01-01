@@ -25,7 +25,7 @@ import {
 } from '@/lib/system-interaction';
 import { CHAT_TYPEWRITER_SPEED_MS } from '@/constants/ui-constants';
 import { resolveMarkdownFlowLocale } from '@/lib/markdown-flow-locale';
-import { LessonAnswerDictation } from '@/components/follow-up-dictation/LessonAnswerDictation';
+import { LessonAnswerDictation } from '@/components/dictation/LessonAnswerDictation';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,

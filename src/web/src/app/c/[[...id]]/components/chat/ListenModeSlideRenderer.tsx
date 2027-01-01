@@ -23,7 +23,7 @@ import {
 } from '@/components/ui/Popover';
 import { lessonFeedbackInteractionDefaultValueOptions } from '@/lib/lesson-feedback-interaction-defaults';
 import { resolveInteractionSubmission } from '@/lib/interaction-user-input';
-import { LessonAnswerDictation } from '@/components/follow-up-dictation/LessonAnswerDictation';
+import { LessonAnswerDictation } from '@/components/dictation/LessonAnswerDictation';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,

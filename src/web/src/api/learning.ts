@@ -15,7 +15,7 @@ export type DictationTarget = {
   inputKind?: 'interaction';
 };
 
-export const transcribeFollowUp = (
+export const transcribeInput = (
   target: DictationTarget,
   pcm: Blob,
   signal: AbortSignal,
@@ -179,7 +179,6 @@ export interface OutlineItemUpdate {
 }
 
 export interface LessonStudyRecords {
-  dictation_enabled?: boolean | null;
   elements: StudyRecordItem[];
   follow_up_mode?: LessonAskMode | null;
   last_progress_updated_at?: string | null;

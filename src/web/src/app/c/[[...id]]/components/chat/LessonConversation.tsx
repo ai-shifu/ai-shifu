@@ -38,7 +38,7 @@ import useLessonConversation, {
 } from './use-lesson-conversation';
 import type { ChatContentItem } from './use-lesson-conversation';
 import AskBlock from './AskBlock';
-import { DictationAvailability } from '@/components/follow-up-dictation/dictation-availability';
+import { DictationAvailability } from '@/components/dictation/dictation-availability';
 import MobileInteractionBlock from './MobileInteractionBlock';
 import ContentBlock from './ContentBlock';
 import ListenModeSlideRenderer from './ListenModeSlideRenderer';
@@ -480,7 +480,6 @@ export const LessonConversation = ({
   const {
     items,
     attemptAskMode,
-    lessonDictationEnabled,
     isLoading,
     isOutputInProgress,
     hasRunFailed,
@@ -2025,7 +2024,7 @@ export const LessonConversation = ({
         (liveVoiceAsk.state && liveVoiceAsk.state !== 'ended') ||
         liveVoiceAsk.microphonePending
           ? false
-          : lessonDictationEnabled
+          : undefined
       }
     >
       {conversation}

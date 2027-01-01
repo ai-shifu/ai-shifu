@@ -10,7 +10,7 @@ import { createPortal } from 'react-dom';
 import type { DictationTarget } from '@/api/learning';
 import { DictateButton, DictationBar } from './DictationBar';
 import { useDictationEnabled } from './dictation-availability';
-import { useFollowUpDictation } from './use-follow-up-dictation';
+import { useDictation } from './use-dictation';
 import styles from './DictationBar.module.scss';
 
 type AnswerProps = {
@@ -83,7 +83,7 @@ function AnswerControls({
     () => ({ field, attachments }),
     [field, attachments],
   );
-  const dictation = useFollowUpDictation({
+  const dictation = useDictation({
     enabled: !uploading,
     container,
     mode,

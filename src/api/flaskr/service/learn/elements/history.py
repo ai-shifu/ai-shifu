@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from typing import TYPE_CHECKING, Any
 
+from flaskr.api.dictation import get_dictation_model
 from flaskr.service.learn.agent.interaction_history import project_interaction_inputs
 from flaskr.service.learn.const import CONTEXT_INTERACTION_NEXT
 from flaskr.service.learn.elements.legacy_record_builder import (
@@ -181,11 +182,11 @@ def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -
     )
 
 
-def load_attempt_interaction_rows(
+def load_attempt_interaction_aliases(
     anchor: LearnGeneratedElement,
-) -> list[LearnGeneratedElement]:
-    """Load active saved interaction rows scoped to the anchor's attempt."""
-    return LearnGeneratedElement.query.filter_by(
+) -> tuple[list[LearnGeneratedElement], dict[str, str]]:
+    """Match reissued questions within a single saved attempt."""
+    rows = LearnGeneratedElement.query.filter_by(
         progress_record_bid=anchor.progress_record_bid,
         user_bid=anchor.user_bid,
         shifu_bid=anchor.shifu_bid,
@@ -195,6 +196,9 @@ def load_attempt_interaction_rows(
         deleted=0,
         status=1,
     ).all()
+    aliases: dict[str, dict[str, str]] = {}
+    _load_interaction_user_input_by_block_bid(rows, repeated_controls=aliases)
+    return rows, aliases.get(anchor.progress_record_bid, {})
 
 
 def is_teaching_dictation_anchor(row: LearnGeneratedElement) -> bool:
@@ -257,12 +261,7 @@ def is_pending_lesson_answer(anchor: LearnGeneratedElement) -> bool:
 
     # Reloaded history keeps the first element ID for a question that is
     # reissued. Require a proven alias on the latest turn in this attempt.
-    controls = load_attempt_interaction_rows(anchor)
-    repeated_controls: dict[str, dict[str, str]] = {}
-    _load_interaction_user_input_by_block_bid(
-        controls, repeated_controls=repeated_controls
-    )
-    aliases = repeated_controls.get(anchor.progress_record_bid, {})
+    controls, aliases = load_attempt_interaction_aliases(anchor)
     anchor_bid = anchor.target_element_bid or anchor.element_bid
     original_bid = aliases.get(anchor_bid, anchor_bid)
     return any(
@@ -934,7 +933,7 @@ def get_listen_element_record(
     ] = build_legacy_record_for_progress,
 ) -> LearnElementRecordDTO:
     """Return listen element record."""
-    _ = app
+    dictation = get_dictation_model(app) is not None
     progress_records = (
         LearnProgressRecord.query.filter(
             LearnProgressRecord.user_bid == user_bid,
@@ -1002,20 +1001,27 @@ def get_listen_element_record(
                 record.generated_block_bid for record in navigation_records
             }
             # Merged history can include other attempts and synthetic controls.
-            active_anchor_bids = {
-                bid
-                for row in rows
-                if latest_progress is not None
-                and row.progress_record_bid == latest_progress.progress_record_bid
-                and row.event_type == "element"
-                and is_teaching_dictation_anchor(row)
-                for bid in (row.element_bid, row.target_element_bid)
-                if bid
-            }
+            active_anchor_bids = (
+                {
+                    bid
+                    for row in rows
+                    if latest_progress is not None
+                    and row.progress_record_bid == latest_progress.progress_record_bid
+                    and row.event_type == "element"
+                    and is_teaching_dictation_anchor(row)
+                    for bid in (row.element_bid, row.target_element_bid)
+                    if bid
+                }
+                if dictation
+                else set()
+            )
             has_current_navigation = False
             current_elements: list[ElementDTO] = []
             for element in collected_elements:
-                element.is_dictation_anchor = element.element_bid in active_anchor_bids
+                if dictation:
+                    element.is_dictation_anchor = (
+                        element.element_bid in active_anchor_bids
+                    )
                 is_navigation = (
                     element.element_type == ElementType.INTERACTION
                     and CONTEXT_INTERACTION_NEXT in element.content
@@ -1034,7 +1040,8 @@ def get_listen_element_record(
                 )
                 for element in navigation.elements:
                     normalized = _normalize_record_element(element)
-                    normalized.is_dictation_anchor = False
+                    if dictation:
+                        normalized.is_dictation_anchor = False
                     current_elements.append(normalized)
             return LearnElementRecordDTO(
                 elements=current_elements,
@@ -1048,8 +1055,9 @@ def get_listen_element_record(
         )
     )
     elements = [_normalize_record_element(element) for element in built_record.elements]
-    for element in elements:
-        element.is_dictation_anchor = False
+    if dictation:
+        for element in elements:
+            element.is_dictation_anchor = False
     return LearnElementRecordDTO(
         elements=elements,
         events=built_record.events,

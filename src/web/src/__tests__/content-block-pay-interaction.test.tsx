@@ -5,7 +5,7 @@ import ContentBlock from '@/components/chat/ContentBlock';
 const mockContentRender = jest.fn<null, [Record<string, unknown>]>(() => null);
 let mockLanguage = 'zh-CN';
 
-jest.mock('@/components/follow-up-dictation/LessonAnswerDictation', () => ({
+jest.mock('@/components/dictation/LessonAnswerDictation', () => ({
   LessonAnswerDictation: () => null,
 }));
 

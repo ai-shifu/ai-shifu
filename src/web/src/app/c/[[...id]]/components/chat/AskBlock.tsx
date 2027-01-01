@@ -43,9 +43,9 @@ import {
 import {
   DictateButton,
   DictationFrame,
-} from '@/components/follow-up-dictation/DictationBar';
-import { useDictationEnabled } from '@/components/follow-up-dictation/dictation-availability';
-import { useFollowUpDictation } from '@/components/follow-up-dictation/use-follow-up-dictation';
+} from '@/components/dictation/DictationBar';
+import { useDictationEnabled } from '@/components/dictation/dictation-availability';
+import { useDictation } from '@/components/dictation/use-dictation';
 import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import { composeLearnerImages, splitLearnerImages } from '@/lib/learner-images';
@@ -1019,7 +1019,7 @@ export default function AskBlock({
         liveVoice.state === 'ended' &&
         !liveVoice.microphonePending &&
         !liveVoice.textPending));
-  const dictation = useFollowUpDictation({
+  const dictation = useDictation({
     enabled: canDictate && !imagesUploading && !isStreamingRef.current,
     container: inputWrapperRef,
     mode: isLive ? 'live_voice' : 'text',

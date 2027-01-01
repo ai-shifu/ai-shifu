@@ -5,13 +5,11 @@ from __future__ import annotations
 import uuid
 from typing import TYPE_CHECKING
 
-from flaskr.api.dictation import get_dictation_model
 from flaskr.service.common.models import AppError
 from flaskr.service.learn.agent.session_store import (
     LessonAttemptSource,
     load_lesson_attempt_source,
 )
-from flaskr.service.learn.dictation import dictation_available
 from flaskr.service.learn.elements.history import (
     get_listen_element_record as _get_listen_element_record,
 )
@@ -313,34 +311,6 @@ def _reconcile_completed_outline(
     return []
 
 
-def _lesson_dictation_available(
-    app: Flask, *, user_bid: str, shifu_bid: str, outline_bid: str, preview_mode: bool
-) -> bool:
-    if get_dictation_model(app) is None:
-        return False
-
-    from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
-    from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
-
-    scope = {
-        "user_bid": user_bid,
-        "shifu_bid": shifu_bid,
-        "outline_bid": outline_bid,
-    }
-    try:
-        requested = require_requested_lesson_access(
-            app, **scope, preview_mode=preview_mode
-        )
-        if not requested.course.dictation_enabled:
-            return False
-        # Only a readable retained lesson can accept audio under the current policy.
-        resolve_lesson_source(app, **scope, preview_mode=preview_mode)
-        return dictation_available(app, requested.course)
-    except AppError:
-        # Old history can still be readable when the lesson is no longer runnable.
-        return False
-
-
 def get_listen_element_record(
     app: Flask,
     shifu_bid: str,
@@ -393,13 +363,6 @@ def get_listen_element_record(
     if source is not None:
         record.follow_up_mode = _retained_ask_mode(app, shifu_bid, outline_bid, source)
     if started:
-        record.dictation_enabled = _lesson_dictation_available(
-            app,
-            user_bid=user_bid,
-            shifu_bid=shifu_bid,
-            outline_bid=outline_bid,
-            preview_mode=preview_mode,
-        )
         current = get_current_lesson_outline(
             shifu_bid=shifu_bid, outline_bid=outline_bid, preview_mode=preview_mode
         )
