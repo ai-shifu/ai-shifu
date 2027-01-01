@@ -22,42 +22,6 @@ from .contracts import (
 )
 from .http import deadline_transcriber, private_http_exchange, status_category
 
-# Codes accepted by every Qwen Audio model on this path. Other languages, such as
-# Urdu, keep automatic detection.
-_HINT_LANGUAGES = frozenset(
-    (
-        "zh",
-        "en",
-        "ja",
-        "ko",
-        "vi",
-        "th",
-        "id",
-        "ms",
-        "tl",
-        "hi",
-        "ar",
-        "fr",
-        "de",
-        "es",
-        "pt",
-        "ru",
-        "it",
-        "nl",
-        "sv",
-        "da",
-        "fi",
-        "no",
-        "el",
-        "pl",
-        "cs",
-        "hu",
-        "ro",
-        "bg",
-        "hr",
-        "sk",
-    )
-)
 _DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 _WORKSPACE_HOST = re.compile(rf"{_DNS_LABEL}\.{_DNS_LABEL}\.maas\.aliyuncs\.com")
 
@@ -104,13 +68,10 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
         return None
 
     async def exchange(
-        wav: bytes, io_timeout: float, language: str | None
+        wav: bytes, io_timeout: float
     ) -> TranscriptionResult | TranscriptionError:
         data = "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii")
         audio = {"type": "input_audio", "input_audio": {"data": data}}
-        parameters: dict[str, object] = {"format": "wav", "sample_rate": "16000"}
-        if language in _HINT_LANGUAGES:
-            parameters["language_hints"] = [language]
         try:
             async with httpx.AsyncClient(follow_redirects=False) as client:
                 with private_http_exchange():
@@ -125,7 +86,7 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
                             "input": {
                                 "messages": [{"role": "user", "content": [audio]}]
                             },
-                            "parameters": parameters,
+                            "parameters": {"format": "wav", "sample_rate": "16000"},
                         },
                         timeout=io_timeout,
                     )

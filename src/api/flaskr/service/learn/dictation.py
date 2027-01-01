@@ -96,7 +96,6 @@ def _validated_wav(recording: FileStorage) -> bytes:
 def _invoke(
     model: ResolvedDictationModel,
     wav: bytes,
-    language: str | None,
     deadline: float,
     pending: Future[TranscriptionResult | TranscriptionError],
 ) -> TranscriptionResult | TranscriptionError | None:
@@ -107,7 +106,7 @@ def _invoke(
     if not pending.set_running_or_notify_cancel():
         return None
     try:
-        result = model.transcribe(wav, budget, language)
+        result = model.transcribe(wav, budget)
     except TranscriptionError as error:
         result = TranscriptionError(error.category, error.usage)
     except Exception:
@@ -129,8 +128,6 @@ def transcribe_recording(
     context: UsageContext,
     recording: FileStorage,
     model: ResolvedDictationModel,
-    *,
-    language: str | None,
 ) -> str:
     """Validate PCM, admit one invocation and deliver only trimmed text."""
     wav = _validated_wav(recording)
@@ -142,7 +139,7 @@ def transcribe_recording(
     def run_provider() -> None:
         nonlocal wav
         try:
-            result = _invoke(model, wav, language, deadline, pending)
+            result = _invoke(model, wav, deadline, pending)
         finally:
             wav = b""
             _PROVIDER_CAPACITY.release()

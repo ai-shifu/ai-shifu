@@ -35,27 +35,13 @@ and SDK transport. It requires an HTTPS endpoint, API-key authentication
 and a single request. Streaming, polling jobs, gRPC and cloud identity flows
 are outside this contract. Test each deployment with its own credentials.
 
-### Language hints
-
-With automatic detection, Qwen Audio can return very short or unclear speech in
-an unrelated language. DashScope requests therefore carry the learner's current
-interface language in `language_hints`. Languages that DashScope does not list,
-such as Urdu, keep automatic detection.
-
-Prefer `qwen-audio-4-asr` over `qwen-audio-3.1-asr-flash`. In recorded English
-tests with the hint, the older model still returned Irish for a clear sentence
-and Chinese for "Hmm". The newer model returned no unrelated language. It is
-billed by recording length, including silence.
-
-The hint is a preference, not a filter. Learners can still use words or whole
-sentences in another language, and the provider can still return the wrong one.
-A learner who speaks a language other than the interface language gains nothing
-from it. The hint does not detect silence or remove other voices in the room.
-
-Other providers receive no hint. `openai/gpt-transcribe` returned no unrelated
-language in the same tests, and most others can only be told a single language.
-
 ### DashScope
+
+Prefer `dashscope/qwen-audio-4-asr` over `dashscope/qwen-audio-3.1-asr-flash`.
+In tests of several clips, wrong language selection was almost purely a Qwen
+problem. The older model returned Irish for a clear English sentence and
+Chinese for "Hmm". The newer model returned no unrelated language. It is
+billed by recording length, including silence.
 
 With only a Beijing `DASHSCOPE_API_KEY` and the model ID, dictation uses
 `https://dashscope.aliyuncs.com`. To keep a workspace endpoint or select

@@ -70,9 +70,7 @@ def test_registering_a_third_adapter_with_a_different_wire_format(
         if not token:
             return None
 
-        def transcribe(
-            wav: bytes, timeout: float, _language: str | None = None
-        ) -> TranscriptionResult:
+        def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
             response = httpx.post(
                 "https://binary-speech.invalid/recognize",
                 headers={

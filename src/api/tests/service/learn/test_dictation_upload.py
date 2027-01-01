@@ -95,7 +95,6 @@ class Lesson:
         *,
         origin: str = ORIGIN,
         token: str | None = None,
-        language: str | None = None,
         **fields: object,
     ) -> TestResponse:
         """Send the same multipart fields as the learner client."""
@@ -107,11 +106,11 @@ class Lesson:
             "input_kind": "interaction",
             **fields,
         }
-        headers = {"Origin": origin, "Token": self.token if token is None else token}
-        if language:
-            headers["Accept-Language"] = language
         return self.app.test_client().post(
-            url, data=data, base_url=ORIGIN, headers=headers
+            url,
+            data=data,
+            base_url=ORIGIN,
+            headers={"Origin": origin, "Token": self.token if token is None else token},
         )
 
 
@@ -174,7 +173,7 @@ def lesson(
     monkeypatch.setitem(
         adapters._ADAPTERS,
         "simulated",
-        lambda _read, model: lambda *args: send(model, *args),
+        lambda _read, model: lambda wav, timeout: send(model, wav, timeout),
     )
     monkeypatch.setitem(app.config, "DICTATION_MODEL_ID", "simulated/selected")
     monkeypatch.setitem(
@@ -209,24 +208,12 @@ def test_authentic_lesson_answer_uses_the_site_binding_without_follow_ups(
     )
     assert response.headers["Cache-Control"] == "no-store"
     lesson.provider.assert_called_once()
-    model, wav, timeout, _language = lesson.provider.call_args.args
+    model, wav, timeout = lesson.provider.call_args.args
     assert model == "selected"
     assert 29 < timeout <= 30
     with wave.open(BytesIO(wav)) as recording:
         assert recording.getparams()[:4] == (1, 2, 16_000, 4_000)
         assert recording.readframes(4_000) == PCM
-
-
-@pytest.mark.parametrize(
-    ("interface", "hint"),
-    [("en-US", "en"), ("zh-CN", "zh"), ("fr-FR", "fr"), ("xx-YY", None)],
-)
-def test_dictation_hints_the_language_shown_to_the_learner(
-    lesson: Lesson, interface: str, hint: str | None
-) -> None:
-    response = lesson.upload(language=interface)
-    assert response.get_json()["data"] == {"text": "Editable text."}
-    assert lesson.provider.call_args.args[3] == hint
 
 
 def _usage_rows(lesson: Lesson, count: int) -> list[BillUsageRecord]:
@@ -1340,7 +1327,9 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
             with monkeypatch.context() as deadline:
                 deadline.setattr(dictation, "_EXECUTION_SECONDS", 0.4)
-                lesson.provider.side_effect = lambda _model, *args: transcribe(*args)
+                lesson.provider.side_effect = lambda _model, wav, budget: transcribe(
+                    wav, budget
+                )
                 assert_rejected_upload(private_pcm, 5)
             assert lesson.provider.call_count == lesson.redis.eval.call_count == 4
             assert transport_closed.wait(2)
