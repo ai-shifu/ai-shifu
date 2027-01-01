@@ -113,6 +113,7 @@ jobs:
           fetch-depth: 1
 
       - name: Claude code review
+        id: claude
         uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -171,3 +172,27 @@ jobs:
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Skill(code-review),Skill(code-review:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
             --disallowedTools "Read(./.git/**),Bash(git config:*),Bash(git remote:*)"
+
+      # The action logs only how many tool calls were refused. Print which
+      # ones, so a review that could not read what it needed is noticeable.
+      # Do not print tool results or model text. Each line is one JSON object,
+      # so a refused command cannot inject a workflow command into the log.
+      - name: Summarize the review run
+        if: always() && steps.claude.outputs.execution_file != ''
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        shell: bash
+        run: |
+          jq -c '
+            ([.[] | select(.type == "assistant") | .message.content[]?
+              | select(.type == "tool_use") | .name]) as $tools
+            | {
+                tool_calls: ($tools | group_by(.) | map({(.[0]): length}) | add // {}),
+                inline_comment_calls: ($tools
+                  | map(select(. == "mcp__github_inline_comment__create_inline_comment"))
+                  | length)
+              },
+              (.[] | select(.type == "result") | .permission_denials[]?
+                | {denied: .tool_name, input: (.tool_input | tojson | .[0:300])})
+          ' "$EXECUTION_FILE"
