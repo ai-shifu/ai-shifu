@@ -73,7 +73,7 @@ any non-default port.
 The browser records up to 120 seconds. The server sends a mono 16 kHz WAV.
 The provider's retention terms apply. Stopping inserts editable text.
 Only the ordinary submission action adds an answer or follow-up to history.
-A change to the course switch does not cancel an in-flight provider call.
+A provider call can finish after the learner cancels the edit.
 
 Each admitted attempt counts against both limits in the current UTC hour,
 including silence or failure. The service allows 30 seconds and does not
@@ -82,19 +82,12 @@ The configured provider and model identify the invocation. In
 `extra.reported_usage`, null means unreported and zero means an explicit
 zero. The usage write is best-effort and independent of the learner result.
 
-For an optional paid smoke test, use a test learner on an isolated course
-with written follow-ups and dictation enabled. Install `espeak-ng` and
-`ffmpeg`, set `DICTATION_SMOKE_LEARNER_TOKEN`, and run from `src/api`.
+For an optional paid smoke test, configure the model on an isolated deployment.
+Use a test learner in a course that allows written follow-ups. Install
+`espeak-ng` and `ffmpeg`, set `DICTATION_SMOKE_LEARNER_TOKEN`, and run
+from `src/api`.
 
 ```bash
 python scripts/smoke_dictation.py --live --origin https://dictation-test.example.com \
   --course TEST_COURSE_ID --lesson TEST_LESSON_ID --anchor TEST_ELEMENT_ID
 ```
-
-## Upgrading a prototype
-
-Back up the database and stop older workers before upgrading. The upgrade
-removes obsolete course flags and model fields. Old packages cannot select
-a model or override the deployment. Clear `DICTATION_MODEL_ID` before upgrading
-to keep dictation off until you are ready to enable it site-wide.
-A downgrade recreates disabled flags. Recover previous choices from backup.
