@@ -267,6 +267,19 @@ export function formatBillingCredits(value: number, locale: string): string {
   return formatBillingNumber(value, locale);
 }
 
+export function formatBillingSidebarBalance(
+  value: number,
+  locale: string,
+): string {
+  // Keep the card compact without presenting a positive balance as zero.
+  if (value > 0 && value < 1) {
+    return `<${formatBillingNumber(1, locale)}`;
+  }
+  return formatBillingNumber(Math.floor(value), locale, {
+    maximumFractionDigits: 0,
+  });
+}
+
 export function formatBillingCreditBalance(
   value: number,
   locale = 'en-US',

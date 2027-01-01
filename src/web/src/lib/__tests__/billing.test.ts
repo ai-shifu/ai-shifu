@@ -6,6 +6,7 @@ import {
   formatBillingNumber,
   formatBillingPlanInterval,
   formatBillingPrice,
+  formatBillingSidebarBalance,
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
   extractBillingQrCode,
@@ -159,6 +160,17 @@ describe('formatBillingCredits', () => {
         credit_amount: 24,
       }),
     ).toBe('module.billing.catalog.topups.default.title:24');
+  });
+});
+
+describe('formatBillingSidebarBalance', () => {
+  test('reserves zero for an empty balance and floors whole credits', () => {
+    expect(formatBillingSidebarBalance(0, 'zh-CN')).toBe('0');
+    expect(formatBillingSidebarBalance(0.0000000001, 'zh-CN')).toBe('<1');
+    expect(formatBillingSidebarBalance(0.9999999999, 'zh-CN')).toBe('<1');
+    expect(formatBillingSidebarBalance(1, 'zh-CN')).toBe('1');
+    expect(formatBillingSidebarBalance(1.99, 'zh-CN')).toBe('1');
+    expect(formatBillingSidebarBalance(32277.76, 'fr-FR')).toBe('32 277');
   });
 });
 

@@ -1276,7 +1276,7 @@ describe('AdminLayout', () => {
     expect(
       screen.getByText('module.billing.sidebar.nonMemberBalanceTitle'),
     ).toBeInTheDocument();
-    expect(screen.getByText('12,500.00')).toBeInTheDocument();
+    expect(screen.getByText('12,500')).toBeInTheDocument();
     const billingCard = screen.getByTestId('admin-billing-sidebar-card');
     expect(billingCard).not.toHaveAttribute('role');
     expect(billingCard).not.toHaveAttribute('tabindex');
@@ -1377,7 +1377,7 @@ describe('AdminLayout', () => {
     ).toHaveAttribute('href', '/admin/billing?tab=packages');
     expect(
       screen.getByTestId('admin-billing-sidebar-balance'),
-    ).toHaveTextContent('0.00');
+    ).toHaveTextContent(/^0$/);
     expect(
       screen.queryByText('module.billing.sidebar.placeholderValue'),
     ).not.toBeInTheDocument();

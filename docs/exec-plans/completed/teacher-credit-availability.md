@@ -24,6 +24,8 @@ spending priority, so an independent grant can share the plan category.
 - Project the breakdown alongside the existing total. Keep wallet writes,
   admission, order state, and the ledger unchanged.
 - Keep older overview responses usable with the existing bucket endpoint.
+- Keep whole numbers in the sidebar. Show `<1` for positive balances below
+  one credit and preserve the precise amounts in the details panel.
 
 ## Outcomes & Retrospective
 
@@ -53,9 +55,9 @@ Run the wider billing, type, lint, translation and repository checks.
 
 ## Validation and Acceptance
 
-An expired plan with a 0.25 independent grant and a frozen pack shows 0.25
-available. A current plan restores eligible packs. Keep separate expiry dates,
-hide empty gifts, exclude future grants and show the same precision throughout.
+An expired plan with a 0.25 independent grant and a frozen pack shows `<1`
+available in the sidebar and 0.25 in details. A current plan restores eligible
+packs. Keep separate expiry dates, hide empty gifts and exclude future grants.
 Revalidation must preserve navigation and avoid duplicate telemetry.
 
 ## Idempotence and Recovery

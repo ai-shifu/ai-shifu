@@ -4,8 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { useTracking } from '@/hooks/use-tracking';
 import type { CreatorBillingOverview } from '@/types/billing';
 import {
-  formatBillingCreditBalance,
   formatBillingExpiryCountdown,
+  formatBillingSidebarBalance,
   isBillingPlanExpired,
 } from '@/lib/billing';
 import {
@@ -36,7 +36,7 @@ export function BillingSidebarCard({
   const availableCredits = overview?.wallet?.available_credits;
   const shouldShowCredits = !isLoading && availableCredits != null;
   const creditsValue = shouldShowCredits
-    ? formatBillingCreditBalance(availableCredits, i18n.language)
+    ? formatBillingSidebarBalance(availableCredits, i18n.language)
     : t('module.billing.sidebar.placeholderValue');
 
   const heldPack = shouldShowCredits
@@ -122,6 +122,7 @@ export function BillingSidebarCard({
             <span
               className='break-all pr-1 font-semibold tabular-nums'
               data-testid='admin-billing-sidebar-balance'
+              dir='ltr'
             >
               {creditsValue}
             </span>
@@ -133,8 +134,11 @@ export function BillingSidebarCard({
                   ? t('module.billing.sidebar.frozenPack')
                   : t('module.billing.sidebar.unavailablePack')}
               </span>
-              <span className='break-all pr-1 tabular-nums'>
-                {formatBillingCreditBalance(heldPack.amount, i18n.language)}
+              <span
+                className='break-all pr-1 tabular-nums'
+                dir='ltr'
+              >
+                {formatBillingSidebarBalance(heldPack.amount, i18n.language)}
               </span>
             </div>
           )}

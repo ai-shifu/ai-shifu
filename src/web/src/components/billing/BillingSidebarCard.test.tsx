@@ -75,6 +75,25 @@ describe('BillingSidebarCard', () => {
     });
   };
 
+  test('shows whole credits and distinguishes a small frozen pack from zero', () => {
+    const overview = {
+      wallet: { available_credits: 1234.99 },
+      credit_balances: [
+        {
+          category: 'topup',
+          amount: 0.25,
+          status: 'frozen',
+          effective_to: null,
+        },
+      ],
+    } as CreatorBillingOverview;
+    render(<BillingSidebarCard overview={overview} />);
+    expect(
+      screen.getByTestId('admin-billing-sidebar-balance'),
+    ).toHaveTextContent(/^1,234$/);
+    expect(screen.getByText('<1')).toBeVisible();
+  });
+
   test('distinguishes an available fraction from a frozen pack and updates after renewal', () => {
     const overview = {
       wallet: { available_credits: 0.25 },
@@ -100,11 +119,11 @@ describe('BillingSidebarCard', () => {
     const { rerender } = render(<BillingSidebarCard overview={overview} />);
     expect(
       screen.getByTestId('admin-billing-sidebar-balance'),
-    ).toHaveTextContent('0.25');
+    ).toHaveTextContent(/^<1$/);
     expect(
       screen.getByText('module.billing.sidebar.frozenPack'),
     ).toBeInTheDocument();
-    expect(screen.getByText('42.75')).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
     expect(
       screen.getByText('module.billing.sidebar.expired'),
     ).toBeInTheDocument();
@@ -135,7 +154,7 @@ describe('BillingSidebarCard', () => {
     );
     expect(
       screen.getByTestId('admin-billing-sidebar-balance'),
-    ).toHaveTextContent('43.00');
+    ).toHaveTextContent(/^43$/);
     expect(screen.queryByText('module.billing.sidebar.frozenPack')).toBeNull();
     expect(
       screen.getByText('module.billing.sidebar.upgradeCta'),
