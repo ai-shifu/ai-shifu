@@ -26,7 +26,7 @@ src/
 
 ### Required LLM Configuration
 
-Text models follow [LiteLLM's provider rules](https://docs.litellm.ai/docs/providers). Set `LLM_MODEL_1_ID` to a LiteLLM model ID, usually `provider/model`, and set that provider's environment variables as LiteLLM documents them. Any provider LiteLLM supports works this way. `LLM_MODEL_1_ID` is required and has no default; startup fails if LiteLLM cannot route it. For the providers in the table below, startup also fails when the provider's API key is missing; for other providers, startup logs a warning naming the variables LiteLLM reports unset, and requests fail until any that are really needed are set. `LLM_MODEL_1_NAME` is optional; an omitted or blank name displays the configured model ID.
+Text models follow [LiteLLM's provider rules](https://docs.litellm.ai/docs/providers). Set `LLM_MODEL_1_ID` to a LiteLLM model ID, usually `provider/model`, and set that provider's environment variables as LiteLLM documents them. Any provider LiteLLM supports works this way. `LLM_MODEL_1_ID` is required to serve the API and Celery workers, and has no default; serving startup fails if LiteLLM cannot route it. Flask migration and other bootstrap commands can run without that model ID. For the providers in the table below, serving startup also fails when the provider's API key is missing; for other providers, startup logs a warning naming the variables LiteLLM reports unset, and requests fail until any that are really needed are set. `LLM_MODEL_1_NAME` is optional; an omitted or blank name displays the configured model ID.
 
 | Provider | Example model ID | API key | Optional base URL |
 | --- | --- | --- | --- |
@@ -93,7 +93,7 @@ These variables are essential for the application to run:
    - See [Required LLM Configuration](#required-llm-configuration) for common providers
 
 4. **Numbered Course Models**
-   - `LLM_MODEL_1_ID`: required physical text model ID served by the configured provider; no default. Model 1 is always the course default.
+   - `LLM_MODEL_1_ID`: required physical text model ID served by the configured provider before the API or Celery starts; no default. Model 1 is always the course default.
    - `LLM_MODEL_<1..9>_NAME`: optional display name, shared across interface languages. Omitted, empty or whitespace-only names display the corresponding configured model ID.
    - Configure optional `LLM_MODEL_2_ID` through `LLM_MODEL_9_ID` to add options. A nonblank ID enables a number even without a name; a name without an ID does not. Gaps are allowed; identifiers never shift when another number is removed.
    - A configured provider failure is an error, not a reason to silently switch models. Live voice remains separate.
@@ -641,7 +641,7 @@ do not call the LLM.
    - Verify API keys are correct
    - Check API base URLs
    - Ensure the model name matches your provider
-   - If startup reports missing `LLM_MODEL_1_ID`, configure that binding; provider credentials alone are insufficient. Missing `LLM_MODEL_1_NAME` does not block startup; it displays the configured model ID
+   - If API or Celery startup reports missing `LLM_MODEL_1_ID`, configure that binding; provider credentials alone are insufficient. Missing `LLM_MODEL_1_NAME` does not block startup; it displays the configured model ID
 
 4. **Frontend Build Failures**
    - Ensure Node.js version is 22.23.4

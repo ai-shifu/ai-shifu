@@ -240,7 +240,7 @@ Generates the environment configuration example file from the application's conf
 
 ### Purpose
 
-This script automatically generates `.env.example.full`, which contains every environment variable with defaults and documentation. Copy it to `.env`, configure a provider API key, and set `LLM_MODEL_1_ID` to a text model served by that provider before starting Docker. Only model 1's ID is required and has no default; IDs 2-9 are optional. Every model name is optional: omitted or blank names display the configured model ID. A name without an ID does not enable an option.
+This script automatically generates `.env.example.full`, which contains every environment variable with defaults and documentation. Copy it to `.env`, configure a provider API key, and set `LLM_MODEL_1_ID` to a text model served by that provider before starting the API or Celery. Only model 1's ID is required for serving and has no default; IDs 2-9 are optional. Every model name is optional: omitted or blank names display the configured model ID. A name without an ID does not enable an option.
 
 ### Usage
 
@@ -282,7 +282,7 @@ The script reports current variable counts and required settings. Its required-s
 📌 Required variables that must be configured:
   [LLM]
     - LLM_MODEL_1_ID
-      Routed text model for course model 1. Required; no default.
+      Routed text model ID for course model 1. Required to serve the API
 ```
 
 ### Configuration Workflow

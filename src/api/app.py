@@ -219,8 +219,23 @@ def create_app(*, serving_http: bool = True) -> Flask:
     return flask_app
 
 
+def _require_serving_llm_config(flask_app: Flask) -> None:
+    """Fail API startup when course model 1 is missing or unroutable."""
+    from flaskr.common.config import (
+        EnvironmentConfigError,
+        validate_serving_llm_config,
+    )
+
+    try:
+        validate_serving_llm_config()
+    except EnvironmentConfigError:
+        flask_app.logger.exception("Environment configuration error")
+        raise
+
+
 if __name__ == "__main__":
     app = create_app()
+    _require_serving_llm_config(app)
     # Only enable debug mode if explicitly running in development environment
     # Binding to all interfaces is required for the containerized dev server.
     app.run(host="0.0.0.0", port=5800, debug=app.config.get("ENV") == "development")  # noqa: S104
@@ -232,3 +247,7 @@ elif not os.getenv("SKIP_APP_AUTOCREATE"):
     from flaskr.command import enable_commands
 
     enable_commands(app)
+    from flaskr.common.config import current_process_requires_serving_llm_config
+
+    if current_process_requires_serving_llm_config():
+        _require_serving_llm_config(app)

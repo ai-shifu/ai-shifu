@@ -134,11 +134,13 @@ ENV
 fi
 chmod 600 "$API_ENV"
 
-# 7) Database schema + demo course + admin account. The demo import itself
-#    returns success when only the optional AI "summary" step is skipped (no
-#    real LLM key); any other failure is surfaced so a broken import fails the
-#    install. The admin account is created only while the database has no
-#    administrator, so re-runs leave an existing account and password alone.
+# 7) Database schema + demo course + admin account. These Flask CLI commands
+#    can run without LLM_MODEL_1_ID; the API and Celery processes still require
+#    it at start. The demo import itself returns success when only the optional
+#    AI "summary" step is skipped (no real LLM key); any other failure is
+#    surfaced so a broken import fails the install. The admin account is
+#    created only while the database has no administrator, so re-runs leave an
+#    existing account and password alone.
 cd "$REPO_ROOT/src/api"
 export FLASK_APP=app.py
 python scripts/repair_dev_migration_state.py

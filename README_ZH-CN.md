@@ -62,7 +62,7 @@ docker compose -f docker-compose.latest.yml up -d
 
 说明
 
-- `LLM_MODEL_1_ID` 必填且没有默认值；2–9 号模型 ID 可选，支持跳号。所有编号的 `NAME` 均可选，未填写或留空时直接显示该编号配置的模型 ID；只有名称、没有模型 ID 的编号不会展示。历史课程中的无效选择自动使用 1 号，无需数据清洗。
+- 启动 API 和 Celery 前必须配置 `LLM_MODEL_1_ID`，且没有默认值；数据库迁移等引导命令可以在尚未配置时运行。2–9 号模型 ID 可选，支持跳号。所有编号的 `NAME` 均可选，未填写或留空时直接显示该编号配置的模型 ID；只有名称、没有模型 ID 的编号不会展示。历史课程中的无效选择自动使用 1 号，无需数据清洗。
 - 已有安装升级前，请按照[编号模型升级说明](INSTALL_MANUAL.md#upgrading-to-numbered-models)完成新编号配置，再启动新镜像；latest、固定版本和开发模式均适用。
 - 启动时若系统中还没有管理员，会自动创建 `admin` 账号并生成随机密码，该账号是管理员和老师，并可查看内置 Demo 课程。用 `docker logs ai-shifu-api` 查看密码，登录后请在账号菜单中修改。普通登录（即使是第一个账号）不会获得管理员角色。
 - `UNIVERSAL_VERIFICATION_CODE` 仅用于本地开发，只有 `ENV` 设为 `development` 等开发或测试取值时才生效；其他取值（包括默认的 `production`）一律忽略。之前依赖它登录的已有部署，请参阅[升级：通用验证码](INSTALL_MANUAL.md#upgrading-universal-verification-code)。

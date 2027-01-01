@@ -73,7 +73,7 @@ def generate_env_examples() -> None:
 
     print("\n📝 Instructions:")
     print("  1. From the repository root, run python3 scripts/prepare_env.py")
-    print("  2. Configure a provider key and LLM_MODEL_1_ID")
+    print("  2. Configure a provider key and LLM_MODEL_1_ID before serving")
     print("     LLM_MODEL_1_NAME is optional; blank displays the configured model ID")
     print(
         "  3. Existing installs: follow INSTALL_MANUAL.md#upgrading-to-numbered-models"
