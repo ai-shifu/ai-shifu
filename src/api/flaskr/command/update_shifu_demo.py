@@ -143,6 +143,7 @@ def _demo_ask_prompts_missing(shifu_bid: str) -> bool:
         PublishedOutlineItem.shifu_bid == shifu_bid,
         PublishedOutlineItem.deleted == 0,
         PublishedOutlineItem.type.in_((UNIT_TYPE_VALUE_TRIAL, UNIT_TYPE_VALUE_NORMAL)),
+        PublishedOutlineItem.parent_bid != "",
     ).all()
     return any(
         not str(lesson.ask_llm_system_prompt or "").strip() for lesson in lessons
