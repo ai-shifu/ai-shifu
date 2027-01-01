@@ -55,7 +55,9 @@ if TYPE_CHECKING:
     from flask import Flask
     from werkzeug.test import TestResponse
 
-PCM = b"\x01\x02" * 4_000
+PRIVATE_PCM = b"SYNTHETIC_PRIVATE_PCM"
+PRIVATE_TRANSCRIPT = "SYNTHETIC_PRIVATE_TRANSCRIPT"
+PCM = PRIVATE_PCM.ljust(8_000, b"\x01")  # 250 ms of 16 kHz PCM16.
 runtime_dependencies = published_course.runtime_dependencies
 
 ORIGIN = "https://learn.example.com"
@@ -726,7 +728,7 @@ def test_redis_outage_or_uncertain_admission_never_replays(
         (TranscriptionError("rate_limited"), 4024),
         (TranscriptionError("timeout"), ERROR_CODE["server.common.unknownError"]),
         (
-            ValueError("raw provider response SYNTHETIC_PRIVATE_TRANSCRIPT"),
+            ValueError(f"raw provider response {PRIVATE_TRANSCRIPT}"),
             ERROR_CODE["server.common.unknownError"],
         ),
     ],
@@ -748,7 +750,7 @@ def test_provider_terminal_outcomes_use_one_admission_and_one_invocation(
     lesson.redis.eval.assert_called_once()
     assert len(lesson.redis.method_calls) == 1
     lesson.provider.assert_called_once()
-    assert "SYNTHETIC_PRIVATE_TRANSCRIPT" not in "".join(capfd.readouterr())
+    assert PRIVATE_TRANSCRIPT not in "".join(capfd.readouterr())
 
 
 def test_service_deadline_discards_a_late_provider_result(
@@ -901,10 +903,10 @@ def test_multipart_spool_is_closed_and_bodies_stay_private(
     multipart_streams: list,
     capfd: pytest.CaptureFixture,
 ) -> None:
-    lesson.provider.return_value = "SYNTHETIC_PRIVATE_TRANSCRIPT"
+    lesson.provider.return_value = PRIVATE_TRANSCRIPT
     if terminal == "adapter_failure":
-        lesson.provider.side_effect = RuntimeError("SYNTHETIC_PRIVATE_TRANSCRIPT")
-    data = b"SYNTHETIC_PRIVATE_PCM!" * 28_000
+        lesson.provider.side_effect = RuntimeError(PRIVATE_TRANSCRIPT)
+    data = PCM * 70
     if terminal == "input_failure":
         data += b"x"
     response = lesson.upload(data)
@@ -914,8 +916,8 @@ def test_multipart_spool_is_closed_and_bodies_stay_private(
     assert multipart_streams[0]._rolled
     assert multipart_streams[0].closed
     output = "".join(capfd.readouterr())
-    assert "SYNTHETIC_PRIVATE_PCM" not in output
-    assert "SYNTHETIC_PRIVATE_TRANSCRIPT" not in output
+    assert PRIVATE_PCM.decode() not in output
+    assert PRIVATE_TRANSCRIPT not in output
 
 
 @pytest.mark.parametrize("nginx_config", ["nginx.conf", "nginx.dev.conf"])
@@ -934,13 +936,15 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             "Set RUN_DICTATION_GATEWAY_TESTS=1 to use local Docker and nginx:latest"
         )
     monkeypatch.setitem(lesson.app.config, "ENV", "production")
+    lesson.provider.return_value = PRIVATE_TRANSCRIPT
     docker = shutil.which("docker") or str(Path.home() / ".docker/bin/docker")
 
     def run_docker(*args: str, check: bool = True) -> str:
         return subprocess.run(
             [docker, *args],
             timeout=45,
-            capture_output=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT if args[0] == "logs" else subprocess.PIPE,
             text=True,
             check=check,
         ).stdout.strip()
@@ -972,7 +976,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
         entered.set()
         release.wait(10)
         completed.set()
-        return "Synthetic late result."
+        return PRIVATE_TRANSCRIPT
 
     try:
         run_docker(
@@ -1041,7 +1045,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
                     data=fields,
                     files={"file": ("clip.pcm", pcm, "audio/pcm")},
                 )
-                assert response.json().get("data") == {"text": "Editable text."}, (
+                assert response.json().get("data") == {"text": PRIVATE_TRANSCRIPT}, (
                     response.text
                 )
                 assert response.headers["Cache-Control"] == "no-store"
@@ -1109,8 +1113,8 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             assert_spools_clean(3)
 
         output = "".join(capfd.readouterr()) + run_docker("logs", gateway_name)
-        assert "SYNTHETIC_PRIVATE_PCM" not in output
-        assert "SYNTHETIC_PRIVATE_TRANSCRIPT" not in output
+        assert PRIVATE_PCM.decode() not in output
+        assert PRIVATE_TRANSCRIPT not in output
     finally:
         release.set()
         upstream.shutdown()
