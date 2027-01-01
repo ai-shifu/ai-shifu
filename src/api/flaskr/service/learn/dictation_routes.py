@@ -34,11 +34,6 @@ from flaskr.service.learn.lesson_request import (
     require_allowed_origin,
 )
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
-from flaskr.service.metering.api import UsageContext
-from flaskr.service.metering.consts import (
-    BILL_USAGE_SCENE_PREVIEW,
-    BILL_USAGE_SCENE_PROD,
-)
 from flaskr.service.order.consts import LEARN_STATUS_COMPLETED, LEARN_STATUS_IN_PROGRESS
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 from markdownflow import InteractionParser
@@ -95,7 +90,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
     @sensitive_body(max_bytes=MAX_MULTIPART_BYTES)
     @with_shifu_context()
     def transcribe_lesson_input(shifu_bid: str, outline_bid: str) -> Response:
-        """Check the active input and transcribe using current course settings."""
+        """Check the active input and transcribe using the site model."""
         user_bid = request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
@@ -155,17 +150,6 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         if model is None:
             raise_error("server.learn.dictationUnavailable")
 
-        context = UsageContext(
-            user_bid=user_bid,
-            shifu_bid=shifu_bid,
-            outline_item_bid=outline_bid,
-            progress_record_bid=anchor.progress_record_bid,
-            usage_scene=(
-                BILL_USAGE_SCENE_PREVIEW
-                if preview_mode or source.source.preview_mode
-                else BILL_USAGE_SCENE_PROD
-            ),
-        )
         # A failed release must stop the request before quota or provider I/O.
         try:
             db.session.remove()
@@ -174,5 +158,5 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
             app.logger.warning("Could not release database session before dictation")
             raise_error("server.common.operationFailed")
         return make_common_response(
-            {"text": transcribe_recording(app, context, files[0], model)}
+            {"text": transcribe_recording(app, user_bid, files[0], model)}
         )

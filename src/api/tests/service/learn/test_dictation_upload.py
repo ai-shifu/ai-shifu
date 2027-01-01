@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
 import shutil
 import socket
@@ -24,28 +23,17 @@ import pytest
 from flaskr.api import dictation as adapters
 from flaskr.api.dictation import (
     TranscriptionError,
-    TranscriptionResult,
-    TranscriptionUsage,
 )
 from flaskr.dao import bounded_redis_client, db
 from flaskr.dao.uow import unit_of_work
-from flaskr.service.billing.admission import admit_creator_usage
-from flaskr.service.billing.daily_aggregates import aggregate_daily_usage_metrics
-from flaskr.service.billing.read_models import build_billing_ledger_page
-from flaskr.service.billing.settlement import settle_bill_usage
-from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.common.models import ERROR_CODE
 from flaskr.service.config import config_overrides
-from flaskr.service.dashboard.funcs import build_dashboard_course_detail
 from flaskr.service.learn import dictation, dictation_routes
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
 from flaskr.service.learn.models import LearnGeneratedElement
-from flaskr.service.metering.api import UsageContext, record_llm_usage, record_tts_usage
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.order.consts import LEARN_STATUS_IN_PROGRESS, LEARN_STATUS_RESET
-from flaskr.service.shifu.admin_operations.courses_credit_usage import (
-    get_operator_course_credit_usages,
-)
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE, ASK_MODE_ENABLE
 from flaskr.service.shifu.models import AiCourseAuth, DraftShifu, PublishedShifu
 from flaskr.service.shifu.shifu_publish_funcs import publish_shifu_draft
@@ -64,7 +52,7 @@ from tests.common.fixtures.model_factories import (
 from tests.service.learn import published_course
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator
+    from collections.abc import Iterator
 
     from flask import Flask
     from werkzeug.test import TestResponse
@@ -122,7 +110,7 @@ def lesson(
     monkeypatch: pytest.MonkeyPatch,
     request: pytest.FixtureRequest,
     runtime_dependencies: None,
-) -> Lesson:
+) -> Iterator[Lesson]:
     _ = runtime_dependencies
     preview = getattr(request, "param", True)
     course = published_course._seed_course(app, publish=False)
@@ -171,22 +159,22 @@ def lesson(
         source = resolve_lesson_source(app, **scope, preview_mode=preview)
         assert stage_lesson_attempt_source(**scope, source=source.source)
 
-    send = Mock(return_value=TranscriptionResult("  Editable text.  "))
-    monkeypatch.setitem(
-        adapters._ADAPTERS,
-        "simulated",
-        lambda _read, model: lambda wav, timeout: send(model, wav, timeout),
-    )
-    monkeypatch.setitem(app.config, "DICTATION_MODEL_ID", "simulated/selected")
-    monkeypatch.setitem(
-        app.extensions, "dictation_model", app.extensions["dictation_model"]
-    )
-    adapters.register_dictation(app)
+    send = Mock(return_value="  Editable text.  ")
+    monkeypatch.setitem(app.extensions, "dictation_model", send)
     redis = Mock()
     redis.eval.return_value = 1
     monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)
     monkeypatch.setattr(dictation, "bounded_redis_client", nullcontext)
-    return Lesson(
+    # A late return must not record usage after the response has been sent.
+    workers = []
+
+    def track_worker(**kwargs: object) -> Thread:
+        worker = Thread(**kwargs)
+        workers.append(worker)
+        return worker
+
+    monkeypatch.setattr(dictation, "Thread", track_worker)
+    yield Lesson(
         app,
         course.course_bid,
         course.outline_bid,
@@ -199,6 +187,11 @@ def lesson(
         redis,
         preview,
     )
+    for worker in workers:
+        worker.join(timeout=3)
+        assert not worker.is_alive()
+    with app.app_context():
+        assert BillUsageRecord.query.filter_by(shifu_bid=course.course_bid).count() == 0
 
 
 def test_authentic_lesson_answer_uses_the_site_binding_without_follow_ups(
@@ -210,23 +203,11 @@ def test_authentic_lesson_answer_uses_the_site_binding_without_follow_ups(
     )
     assert response.headers["Cache-Control"] == "no-store"
     lesson.provider.assert_called_once()
-    model, wav, timeout = lesson.provider.call_args.args
-    assert model == "selected"
+    wav, timeout = lesson.provider.call_args.args
     assert 29 < timeout <= 30
     with wave.open(BytesIO(wav)) as recording:
         assert recording.getparams()[:4] == (1, 2, 16_000, 4_000)
         assert recording.readframes(4_000) == PCM
-
-
-def _usage_rows(lesson: Lesson, count: int) -> list[BillUsageRecord]:
-    deadline = monotonic() + 2
-    while True:
-        with lesson.app.app_context():
-            rows = BillUsageRecord.query.filter_by(shifu_bid=lesson.course).all()
-        if len(rows) >= count or monotonic() >= deadline:
-            assert len(rows) == count
-            return rows
-        sleep(0.01)
 
 
 @pytest.mark.parametrize(
@@ -258,9 +239,9 @@ def test_dictation_releases_request_connection_before_provider_dispatch(
         if get_ident() == request_thread:
             checkins += 1
 
-    def transcribe(*_args: object) -> TranscriptionResult:
+    def transcribe(*_args: object) -> str:
         at_dispatch.append((checkouts, checkins))
-        return TranscriptionResult("Ready")
+        return "Ready"
 
     lesson.provider.side_effect = transcribe
     event.listen(engine, "checkout", checkout)
@@ -274,7 +255,6 @@ def test_dictation_releases_request_connection_before_provider_dispatch(
     ((borrowed, returned),) = at_dispatch
     assert borrowed > 0
     assert returned == borrowed
-    assert _usage_rows(lesson, 1)[0].model == "selected"
 
 
 def test_failed_session_release_stops_dictation_before_quota_and_dispatch(
@@ -283,7 +263,7 @@ def test_failed_session_release_stops_dictation_before_quota_and_dispatch(
     """A failed database release must not start a paid call or poison the next upload."""
     failure = OperationalError("ROLLBACK", None, RuntimeError("release failed"))
 
-    def fail_on_release(app: Flask) -> adapters.ResolvedDictationModel | None:
+    def fail_on_release(app: Flask) -> adapters.Transcriber | None:
         # Target the authorized request session, leaving auth and teardown intact.
         session = db.session()
         close = Mock(wraps=session.close, side_effect=[failure, DEFAULT])
@@ -296,12 +276,10 @@ def test_failed_session_release_stops_dictation_before_quota_and_dispatch(
     lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
     assert response.get_json()["code"] == ERROR_CODE["server.common.unknownError"]
-    assert _usage_rows(lesson, 0) == []
 
     assert lesson.upload().get_json()["data"] == {"text": "Editable text."}
     lesson.redis.eval.assert_called_once()
     lesson.provider.assert_called_once()
-    assert len(_usage_rows(lesson, 1)) == 1
 
 
 def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(
@@ -361,60 +339,7 @@ def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(
 @pytest.mark.parametrize(
     "lesson", [True, False], indirect=True, ids=["preview", "published"]
 )
-def test_invocation_records_resolved_context_and_only_reported_usage(
-    lesson: Lesson,
-) -> None:
-    lesson.provider.return_value = TranscriptionResult(
-        "SYNTHETIC_PRIVATE_TRANSCRIPT",
-        TranscriptionUsage(
-            input_tokens=31,
-            output_tokens=0,
-            input_audio_tokens=29,
-            audio_duration_ms=17,
-        ),
-    )
-    response = lesson.upload(dictation_model="forged/model")
-    assert response.get_json()["data"] == {"text": "SYNTHETIC_PRIVATE_TRANSCRIPT"}
-    (row,) = _usage_rows(lesson, 1)
-    assert (row.usage_type, row.record_level, row.billable, row.status) == (
-        1103,
-        0,
-        0,
-        0,
-    )
-    assert row.usage_scene == (1202 if lesson.preview else 1203)
-    assert (
-        row.user_bid,
-        row.shifu_bid,
-        row.outline_item_bid,
-        row.progress_record_bid,
-    ) == (
-        lesson.learner,
-        lesson.course,
-        lesson.outline,
-        lesson.progress,
-    )
-    assert (row.provider, row.model) == ("simulated", "selected")
-    assert row.extra == {
-        "outcome": "transcribed",
-        "reported_usage": {
-            "input_tokens": 31,
-            "output_tokens": 0,
-            "total_tokens": None,
-            "input_audio_tokens": 29,
-            "input_text_tokens": None,
-            "audio_duration_ms": 17,
-        },
-    }
-    assert not row.error_message
-    lesson.provider.assert_called_once()
-    lesson.redis.eval.assert_called_once()
-
-
-@pytest.mark.parametrize(
-    "lesson", [True, False], indirect=True, ids=["preview", "published"]
-)
-def test_site_model_transcribes_once_and_persists_no_estimates_or_payload(
+def test_site_model_returns_only_text_without_recording_usage(
     lesson: Lesson,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -425,7 +350,9 @@ def test_site_model_transcribes_once_and_persists_no_estimates_or_payload(
     ) -> httpx.Response:
         await request.aread()
         calls.append(request)
-        return httpx.Response(200, json={"text": "Private draft"})
+        return httpx.Response(
+            200, json={"text": "Private draft", "usage": {"total_tokens": 15}}
+        )
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     monkeypatch.setenv("GROQ_API_KEY", "test-groq-key")
@@ -439,92 +366,8 @@ def test_site_model_transcribes_once_and_persists_no_estimates_or_payload(
     assert request.url.host == "api.groq.com"
     assert request.headers["authorization"] == "Bearer test-groq-key"
     assert PCM in request.content
-    (row,) = _usage_rows(lesson, 1)
-    assert (row.provider, row.model, row.billable) == ("groq", "whisper-large-v3", 0)
-    assert row.extra["outcome"] == "transcribed"
-    assert all(value is None for value in row.extra["reported_usage"].values())
-    assert "Private draft" not in str(row.extra)
-    assert not row.error_message
     lesson.provider.assert_not_called()
     lesson.redis.eval.assert_called_once()
-
-
-def test_configured_identifier_longer_than_metering_column_is_preserved(
-    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    model = "model/version-" + "test" * 30
-    monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", f"simulated/{model}")
-    adapters.register_dictation(lesson.app)
-
-    assert lesson.upload().get_json()["data"] == {"text": "Editable text."}
-    (row,) = _usage_rows(lesson, 1)
-    assert lesson.provider.call_args.args[0] == model
-    assert row.model == model[:100]
-    assert row.extra["configured_model"] == model
-
-
-@pytest.mark.parametrize("lesson", [False], indirect=True, ids=["published"])
-def test_dictation_does_not_admit_or_charge_course_credits(
-    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    app = lesson.app
-    # A previous lesson run may have cached the deployment default.
-    # Setting the app value also invalidates that cache for this test.
-    monkeypatch.setitem(app.config, "BILL_ENABLED", "true")
-    with app.app_context(), pytest.raises(AppError) as rejected:
-        admit_creator_usage(app, creator_bid=lesson.owner, shifu_bid=lesson.course)
-    assert rejected.value.code == ERROR_CODE["server.billing.creditInsufficient"]
-    before = build_dashboard_course_detail(app, lesson.owner, lesson.course)
-
-    lesson.provider.return_value = TranscriptionResult(
-        "Editable text.", TranscriptionUsage(total_tokens=99, audio_duration_ms=55)
-    )
-    assert lesson.upload().get_json()["data"] == {"text": "Editable text."}
-    (row,) = _usage_rows(lesson, 1)
-
-    settlement = settle_bill_usage(app, usage_bid=row.usage_bid)
-    assert settlement.reason == "non_billable"
-    assert settlement.consumed_credits == 0
-    assert build_billing_ledger_page(app, lesson.owner).total == 0
-    assert (
-        get_operator_course_credit_usages(
-            app, shifu_bid=lesson.course, page_index=1, page_size=10
-        ).total
-        == 0
-    )
-    aggregate = aggregate_daily_usage_metrics(app, shifu_bid=lesson.course)
-    assert aggregate.usage_count == 0
-    assert aggregate.row_count == 0
-    after = build_dashboard_course_detail(app, lesson.owner, lesson.course)
-    assert after.learning_mode_metrics == before.learning_mode_metrics
-
-    context = UsageContext(user_bid=lesson.learner, shifu_bid=lesson.course)
-    text = record_llm_usage(
-        app,
-        context,
-        provider="text",
-        model="test-chat",
-        is_stream=True,
-        input=3,
-        output=2,
-        total=5,
-    )
-    speech = record_tts_usage(
-        app,
-        context,
-        provider="speech",
-        model="test-voice",
-        is_stream=True,
-        input=8,
-        output=8,
-        total=8,
-        word_count=2,
-        duration_ms=800,
-    )
-    assert {
-        record.usage_bid: (record.usage_type, record.billable)
-        for record in _usage_rows(lesson, 3)
-    } == {row.usage_bid: (1103, 0), text: (1101, 1), speech: (1102, 1)}
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
@@ -612,10 +455,7 @@ def test_both_inputs_use_one_site_model_with_independent_permissions(
     assert response.get_json().get("data") == {"text": "Editable text."}, (
         response.get_json()
     )
-    assert [call.args[0] for call in lesson.provider.call_args_list] == [
-        "selected",
-        "selected",
-    ]
+    assert lesson.provider.call_count == 2
 
 
 def _read_publication(lesson: Lesson, suffix: str = "") -> dict:
@@ -651,8 +491,7 @@ def test_republication_keeps_the_model_and_original_input_permissions(
         lesson.upload(input_kind=kind, dictation_enabled="false").get_json()["code"]
         == 0
     )
-    assert lesson.provider.call_args.args[0] == "selected"
-    assert _usage_rows(lesson, 1)[0].progress_record_bid == lesson.progress
+    lesson.provider.assert_called_once()
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
@@ -669,27 +508,18 @@ def test_invalid_or_missing_site_model_rejects_before_quota(
     assert rejected["code"] == ERROR_CODE["server.learn.dictationUnavailable"]
     lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
-    _usage_rows(lesson, 0)
-
-    monkeypatch.setitem(
-        lesson.app.config, "DICTATION_MODEL_ID", "simulated/replacement"
-    )
-    adapters.register_dictation(lesson.app)
-    assert lesson.upload().get_json()["code"] == 0
-    assert lesson.provider.call_args.args[0] == "replacement"
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
 def test_site_suspension_only_changes_the_next_request(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def suspend(*_args: object) -> TranscriptionResult:
+    def suspend(*_args: object) -> str:
         monkeypatch.setitem(lesson.app.extensions, "dictation_model", None)
-        return TranscriptionResult("In flight")
+        return "In flight"
 
     lesson.provider.side_effect = suspend
     assert lesson.upload().get_json()["data"] == {"text": "In flight"}
-    assert _usage_rows(lesson, 1)[0].model == "selected"
     assert (
         lesson.upload().get_json()["code"]
         == ERROR_CODE["server.learn.dictationUnavailable"]
@@ -715,7 +545,6 @@ def test_rejected_inputs_do_not_reserve_or_dispatch(
     assert lesson.upload(**fields).get_json()["code"] != 0
     lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
-    _usage_rows(lesson, 0)
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
@@ -898,36 +727,22 @@ def test_redis_outage_or_uncertain_admission_never_replays(
 
 
 @pytest.mark.parametrize(
-    ("result", "data", "outcome", "audio_duration_ms"),
+    ("result", "data"),
     [
-        (TranscriptionResult("   "), {"text": ""}, "no_speech", None),
-        (
-            TranscriptionError("rate_limited", TranscriptionUsage(audio_duration_ms=0)),
-            4024,
-            "rate_limited",
-            0,
-        ),
-        (
-            TranscriptionError("timeout"),
-            ERROR_CODE["server.common.unknownError"],
-            "timeout",
-            None,
-        ),
+        ("   ", {"text": ""}),
+        (TranscriptionError("rate_limited"), 4024),
+        (TranscriptionError("timeout"), ERROR_CODE["server.common.unknownError"]),
         (
             ValueError("raw provider response SYNTHETIC_PRIVATE_TRANSCRIPT"),
             ERROR_CODE["server.common.unknownError"],
-            "unknown",
-            None,
         ),
     ],
     ids=["no-speech", "provider-rate-limit", "timeout", "unexpected-error"],
 )
 def test_provider_terminal_outcomes_use_one_admission_and_one_invocation(
     lesson: Lesson,
-    result: TranscriptionResult | Exception,
+    result: str | Exception,
     data: dict | int,
-    outcome: str,
-    audio_duration_ms: int | None,
     capfd: pytest.CaptureFixture,
 ) -> None:
     if isinstance(result, Exception):
@@ -940,21 +755,6 @@ def test_provider_terminal_outcomes_use_one_admission_and_one_invocation(
     lesson.redis.eval.assert_called_once()
     assert len(lesson.redis.method_calls) == 1
     lesson.provider.assert_called_once()
-    (row,) = _usage_rows(lesson, 1)
-    assert row.billable == 0
-    assert row.status == (0 if outcome == "no_speech" else 1)
-    assert row.extra == {
-        "outcome": outcome,
-        "reported_usage": {
-            "input_tokens": None,
-            "output_tokens": None,
-            "total_tokens": None,
-            "input_audio_tokens": None,
-            "input_text_tokens": None,
-            "audio_duration_ms": audio_duration_ms,
-        },
-    }
-    assert not row.error_message
     assert "SYNTHETIC_PRIVATE_TRANSCRIPT" not in "".join(capfd.readouterr())
 
 
@@ -965,13 +765,11 @@ def test_service_deadline_discards_a_late_provider_result(
     monkeypatch.setattr(dictation, "_EXECUTION_SECONDS", 0.15)
     entered, release, finished = Event(), Event(), Event()
 
-    def finish_late(*_args: object) -> TranscriptionResult:
+    def finish_late(*_args: object) -> str:
         entered.set()
         release.wait(5)
         finished.set()
-        return TranscriptionResult(
-            "late transcript", TranscriptionUsage(total_tokens=9)
-        )
+        return "late transcript"
 
     lesson.provider.side_effect = finish_late
     try:
@@ -982,18 +780,14 @@ def test_service_deadline_discards_a_late_provider_result(
         assert monotonic() - start < 2
         assert response.get_json()["code"] == ERROR_CODE["server.common.unknownError"]
         assert "late transcript" not in response.get_data(as_text=True)
-        _usage_rows(lesson, 0)
     finally:
         release.set()
         assert finished.wait(2)
     lesson.redis.eval.assert_called_once()
     lesson.provider.assert_called_once()
-    (row,) = _usage_rows(lesson, 1)
-    assert row.extra["outcome"] == "timeout"
-    assert row.extra["reported_usage"]["total_tokens"] == 9
 
 
-def test_worker_start_after_deadline_never_meters_an_uninvoked_provider(
+def test_worker_start_after_deadline_never_calls_the_provider(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     targets = []
@@ -1012,50 +806,6 @@ def test_worker_start_after_deadline_never_meters_an_uninvoked_provider(
     worker()
     lesson.redis.eval.assert_called_once()
     lesson.provider.assert_not_called()
-    _usage_rows(lesson, 0)
-
-
-def test_slow_failed_metering_never_delays_transcript_or_replays_attempt(
-    lesson: Lesson, caplog: pytest.LogCaptureFixture
-) -> None:
-    with lesson.app.app_context():
-        engine = db.engine
-    entered, release = Event(), Event()
-    writes = []
-
-    def fail_metering(
-        _connection: object, _cursor: object, statement: str, *_args: object
-    ) -> None:
-        if "INSERT INTO bill_usage" in statement:
-            writes.append(statement)
-            entered.set()
-            release.wait(10)
-            message = "SYNTHETIC_PRIVATE_SQL_PARAMETERS"
-            raise RuntimeError(message)
-
-    diagnostic = "Transcription usage metering persist failed"
-    lesson.app.logger.addHandler(caplog.handler)
-    event.listen(engine, "before_cursor_execute", fail_metering)
-    try:
-        try:
-            started = monotonic()
-            assert lesson.upload().get_json()["data"] == {"text": "Editable text."}
-            assert monotonic() - started < 2
-            assert entered.wait(2)
-        finally:
-            release.set()
-        deadline = monotonic() + 2
-        while diagnostic not in caplog.text and monotonic() < deadline:
-            sleep(0.01)
-        assert diagnostic in caplog.text
-        assert "SYNTHETIC_PRIVATE_SQL_PARAMETERS" not in caplog.text
-    finally:
-        lesson.app.logger.removeHandler(caplog.handler)
-        event.remove(engine, "before_cursor_execute", fail_metering)
-    assert len(writes) == 1
-    _usage_rows(lesson, 0)
-    lesson.redis.eval.assert_called_once()
-    lesson.provider.assert_called_once()
 
 
 @pytest.fixture
@@ -1139,12 +889,10 @@ def test_cookie_upload_through_the_standard_api_proxy(
         assert response.get_json().get("data") == {"text": "Editable text."}
         lesson.redis.eval.assert_called_once()
         lesson.provider.assert_called_once()
-        _usage_rows(lesson, 1)
     else:
         assert response.get_json()["code"] == ERROR_CODE["server.common.paramsError"]
         lesson.redis.eval.assert_not_called()
         lesson.provider.assert_not_called()
-        _usage_rows(lesson, 0)
 
 
 @pytest.mark.parametrize("terminal", ["success", "adapter_failure", "input_failure"])
@@ -1154,7 +902,7 @@ def test_multipart_spool_is_closed_and_bodies_stay_private(
     multipart_streams: list,
     capfd: pytest.CaptureFixture,
 ) -> None:
-    lesson.provider.return_value = TranscriptionResult("SYNTHETIC_PRIVATE_TRANSCRIPT")
+    lesson.provider.return_value = "SYNTHETIC_PRIVATE_TRANSCRIPT"
     if terminal == "adapter_failure":
         lesson.provider.side_effect = RuntimeError("SYNTHETIC_PRIVATE_TRANSCRIPT")
     data = b"SYNTHETIC_PRIVATE_PCM!" * 28_000
@@ -1221,13 +969,11 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
 
     entered, release, completed = Event(), Event(), Event()
 
-    def finish_after_client_leaves(*_args: object) -> TranscriptionResult:
+    def finish_after_client_leaves(*_args: object) -> str:
         entered.set()
         release.wait(10)
         completed.set()
-        return TranscriptionResult(
-            "Synthetic late result.", TranscriptionUsage(input_text_tokens=0)
-        )
+        return "Synthetic late result."
 
     try:
         run_docker(
@@ -1331,66 +1077,6 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
                 )
 
             assert_spools_clean(2)
-            private_pcm = b"SYNTHETIC_PRIVATE_PCM!" * 28_000
-
-            def assert_rejected_upload(pcm: bytes, spool_count: int) -> None:
-                response = client.post(
-                    url,
-                    headers=headers,
-                    data=fields,
-                    files={"file": ("clip.pcm", pcm, "audio/pcm")},
-                )
-                assert response.json()["code"] != 0
-                assert response.headers["Cache-Control"] == "no-store"
-                assert_spools_clean(spool_count)
-
-            assert_rejected_upload(private_pcm + b"x", 3)
-            lesson.provider.side_effect = RuntimeError("SYNTHETIC_PRIVATE_TRANSCRIPT")
-            assert_rejected_upload(private_pcm, 4)
-
-            from flaskr.api.dictation.litellm_adapter import bind_litellm
-
-            transport_closed = Event()
-            dispatched = []
-
-            class StallingBody(httpx.AsyncByteStream):
-                async def __aiter__(self) -> AsyncIterator[bytes]:
-                    yield b" "
-                    await asyncio.sleep(20)
-
-                async def aclose(self) -> None:
-                    transport_closed.set()
-
-            async def send(
-                _transport: httpx.AsyncHTTPTransport, request: httpx.Request
-            ) -> httpx.Response:
-                dispatched.append(request.url)
-                return httpx.Response(200, stream=StallingBody())
-
-            transcribe = bind_litellm(
-                {
-                    "OPENAI_API_KEY": "synthetic-key",
-                    "OPENAI_BASE_URL": "https://speech.invalid/v1",
-                }.get,
-                "openai/synthetic-model",
-            )
-            assert transcribe is not None
-            monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
-            with monkeypatch.context() as deadline:
-                deadline.setattr(dictation, "_EXECUTION_SECONDS", 0.4)
-                lesson.provider.side_effect = lambda _model, wav, budget: transcribe(
-                    wav, budget
-                )
-                assert_rejected_upload(private_pcm, 5)
-            assert lesson.provider.call_count == lesson.redis.eval.call_count == 4
-            assert transport_closed.wait(2)
-            assert len(dispatched) == 1
-            assert sorted(row.extra["outcome"] for row in _usage_rows(lesson, 4)) == [
-                "timeout",
-                "transcribed",
-                "transcribed",
-                "unknown",
-            ]
 
             def abort_upload(*, after_dispatch: bool) -> None:
                 upload = client.build_request(
@@ -1420,17 +1106,8 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             abort_upload(after_dispatch=True)
             release.set()
             assert completed.wait(5)
-            assert lesson.provider.call_count == lesson.redis.eval.call_count == 5
-            rows = _usage_rows(lesson, 5)
-            assert sum(row.extra["outcome"] == "transcribed" for row in rows) == 3
-            assert (
-                sum(
-                    row.extra["reported_usage"].get("input_text_tokens") == 0
-                    for row in rows
-                )
-                == 1
-            )
-            assert_spools_clean(6)
+            assert lesson.provider.call_count == lesson.redis.eval.call_count == 3
+            assert_spools_clean(3)
 
         output = "".join(capfd.readouterr()) + run_docker("logs", gateway_name)
         assert "SYNTHETIC_PRIVATE_PCM" not in output

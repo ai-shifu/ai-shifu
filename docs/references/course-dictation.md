@@ -58,7 +58,7 @@ and `/api/v1` bases. It keeps the host and uses the native
 Unsupported addresses, including third-party text proxies, make dictation
 unavailable. Recordings never fall back to another host.
 
-## Data and usage
+## Data and limits
 
 Uploads use the standard authenticated `/api/` route. The API limits the
 multipart body to 3,905,536 bytes and marks responses `no-store`. A proxy may
@@ -77,10 +77,7 @@ A provider call can finish after the learner cancels the edit.
 
 Each admitted attempt counts against both limits in the current UTC hour,
 including silence or failure. The service allows 30 seconds and does not
-retry. Check `bill_usage` for `usage_type = 1103` and `billable = 0`.
-The configured provider and model identify the invocation. In
-`extra.reported_usage`, null means unreported and zero means an explicit
-zero. The usage write is best-effort and independent of the learner result.
+retry. Dictation creates no billing or provider usage records.
 
 For an optional paid smoke test, configure the model on an isolated deployment.
 Use HTTPS for remote deployments. The script accepts HTTP only on

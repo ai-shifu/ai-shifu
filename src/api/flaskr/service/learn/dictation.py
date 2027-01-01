@@ -1,27 +1,25 @@
-"""Admit and meter one transient transcription using the site model."""
+"""Admit one transient transcription using the site model."""
 
 from __future__ import annotations
 
 import io
 import wave
-from concurrent.futures import CancelledError, Future
-from threading import BoundedSemaphore, Lock, Thread
+from concurrent.futures import Future
+from threading import BoundedSemaphore, Thread
 from time import monotonic, time
 from typing import TYPE_CHECKING
 
 from flaskr.api.dictation import (
     TranscriptionError,
-    TranscriptionResult,
 )
 from flaskr.common.config import get_redis_key_prefix
 from flaskr.dao import bounded_redis_client, get_redis_client
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.service.metering.api import UsageContext, record_transcription_usage
 from redis.exceptions import RedisError
 
 if TYPE_CHECKING:
     from flask import Flask
-    from flaskr.api.dictation import ResolvedDictationModel
+    from flaskr.api.dictation import Transcriber
     from werkzeug.datastructures import FileStorage
 
 SAMPLE_RATE = 16_000
@@ -93,98 +91,51 @@ def _validated_wav(recording: FileStorage) -> bytes:
         return buffer.getvalue()
 
 
-def _invoke(
-    model: ResolvedDictationModel,
-    wav: bytes,
-    deadline: float,
-    pending: Future[TranscriptionResult | TranscriptionError],
-) -> TranscriptionResult | TranscriptionError | None:
-    budget = deadline - monotonic()
-    if budget <= 0:
-        pending.cancel()
-        return None
-    if not pending.set_running_or_notify_cancel():
-        return None
-    try:
-        result = model.transcribe(wav, budget)
-    except TranscriptionError as error:
-        result = TranscriptionError(error.category, error.usage)
-    except Exception:
-        # An adapter can raise arbitrary errors. Keep originals out of Future
-        # objects and logs, including their traceback and audio locals.
-        result = TranscriptionError("unknown")
-
-    if not isinstance(result, (TranscriptionResult, TranscriptionError)):
-        result = TranscriptionError("invalid_response")
-    if isinstance(result, TranscriptionError):
-        return result
-    if not isinstance(result.text, str):
-        return TranscriptionError("invalid_response", result.usage)
-    return TranscriptionResult(result.text.strip(), result.usage)
-
-
 def transcribe_recording(
-    app: Flask,
-    context: UsageContext,
-    recording: FileStorage,
-    model: ResolvedDictationModel,
+    app: Flask, user_bid: str, recording: FileStorage, transcribe: Transcriber
 ) -> str:
     """Validate PCM, admit one invocation and deliver only trimmed text."""
     wav = _validated_wav(recording)
-    if not _PROVIDER_CAPACITY.acquire(blocking=False):
-        raise_error("server.common.operationFailed")
-    pending: Future[TranscriptionResult | TranscriptionError] = Future()
-    completion = Lock()
+    pending: Future[str | TranscriptionError] = Future()
 
     def run_provider() -> None:
-        nonlocal wav
+        # Keep the slot until the transport actually stops, even after timeout.
         try:
-            result = _invoke(model, wav, deadline, pending)
+            budget = deadline - monotonic()
+            if budget <= 0:
+                return
+            text = transcribe(wav, budget)
+            result = (
+                text.strip()
+                if isinstance(text, str)
+                else TranscriptionError("invalid_response")
+            )
+        except TranscriptionError as error:
+            result = TranscriptionError(error.category)
+        except Exception:
+            # Never retain an SDK traceback or sensitive locals in the future.
+            result = TranscriptionError("unknown")
         finally:
-            wav = b""
             _PROVIDER_CAPACITY.release()
-        if result is None:
-            return
-        with completion:
-            if monotonic() >= deadline:
-                result = TranscriptionError("timeout", result.usage)
+        if monotonic() < deadline:
             pending.set_result(result)
-        if isinstance(result, TranscriptionError):
-            outcome = result.category
-        else:
-            outcome = "transcribed" if result.text else "no_speech"
-        record_transcription_usage(
-            app,
-            context,
-            provider=model.provider,
-            model=model.model,
-            outcome=outcome,
-            usage=result.usage,
-        )
 
+    if not _PROVIDER_CAPACITY.acquire(blocking=False):
+        raise_error("server.common.operationFailed")
     try:
-        reserve_dictation(app, context.user_bid)
+        reserve_dictation(app, user_bid)
         deadline = monotonic() + _EXECUTION_SECONDS
-        Thread(
-            target=run_provider,
-            daemon=True,
-            name="dictation-provider",
-        ).start()
+        Thread(target=run_provider, daemon=True, name="dictation-provider").start()
     except BaseException:
         _PROVIDER_CAPACITY.release()
         raise
     try:
         result = pending.result(timeout=max(0, deadline - monotonic()))
-    except (CancelledError, TimeoutError):
-        with completion:
-            if pending.done() and not pending.cancelled():
-                result = pending.result()
-            else:
-                pending.cancel()
-                result = TranscriptionError("timeout")
+    except TimeoutError:
+        result = TranscriptionError("timeout")
     if isinstance(result, TranscriptionError):
         app.logger.warning("Dictation provider failed: %s", result.category)
         if result.category == "rate_limited":
             raise_error("server.learn.dictationRateLimited")
         raise_error("server.common.operationFailed")
-    return result.text
+    return result

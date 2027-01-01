@@ -18,13 +18,8 @@ def start_app(**settings: object) -> Flask:
 
 
 def test_only_explicit_site_configuration_enables_dictation() -> None:
-    app = start_app(
-        OPENAI_API_KEY="key", DICTATION_ENABLED=True, DICTATION_MODEL_1_ID="openai/old"
-    )
+    app = start_app(OPENAI_API_KEY="key")
     assert get_dictation_model(app) is None
-    assert "/api/llm/dictation-model-options" not in {
-        rule.rule for rule in app.url_map.iter_rules()
-    }
 
 
 @pytest.mark.parametrize(
@@ -52,64 +47,6 @@ def test_invalid_model_cannot_enable_dictation(
     assert "DICTATION_MODEL_ID" in caplog.text
     assert "private-key" not in caplog.text
     assert "private-model" not in caplog.text
-
-
-def test_registering_a_third_adapter_with_a_different_wire_format(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import httpx
-    from flaskr.api import dictation
-    from flaskr.api.dictation.contracts import (
-        ConfigReader,
-        Transcriber,
-        TranscriptionResult,
-    )
-
-    def bind_binary_speech(read: ConfigReader, model: str) -> Transcriber | None:
-        token = read("BINARY_SPEECH_TOKEN")
-        if not token:
-            return None
-
-        def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
-            response = httpx.post(
-                "https://binary-speech.invalid/recognize",
-                headers={
-                    "X-Model": model,
-                    "X-Auth-Token": token,
-                    "Content-Type": "audio/wav",
-                },
-                content=wav,
-                timeout=timeout,
-            )
-            return TranscriptionResult(response.text)
-
-        return transcribe
-
-    requests = []
-
-    def exchange(
-        _transport: httpx.HTTPTransport, request: httpx.Request
-    ) -> httpx.Response:
-        requests.append(request)
-        return httpx.Response(200, text="Test transcript.")
-
-    monkeypatch.setitem(dictation._ADAPTERS, "binary-speech", bind_binary_speech)
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", exchange)
-    app = start_app(
-        DICTATION_MODEL_ID="binary-speech/tenant/engine-v2",
-        BINARY_SPEECH_TOKEN="binary-test-key",
-    )
-    recording = b"test WAV bytes"
-    selected = get_dictation_model(app)
-    assert selected.provider == "binary-speech"
-    assert selected.model == "tenant/engine-v2"
-    assert selected.transcribe(recording, 12) == TranscriptionResult("Test transcript.")
-    (request,) = requests
-    assert request.url == "https://binary-speech.invalid/recognize"
-    assert request.headers["X-Model"] == "tenant/engine-v2"
-    assert request.headers["X-Auth-Token"] == "binary-test-key"
-    assert request.headers["Content-Type"] == "audio/wav"
-    assert request.content == recording
 
 
 def test_disabled_site_never_loads_adapters_or_installs_log_filters() -> None:

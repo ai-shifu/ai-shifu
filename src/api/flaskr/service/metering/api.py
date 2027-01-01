@@ -11,7 +11,6 @@ from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.metering.recorder import (
     UsageContext,
     record_llm_usage,
-    record_transcription_usage,
     record_tts_usage,
 )
 from flaskr.service.metering.scenes import reporting_scene, reporting_scene_expr
@@ -21,7 +20,6 @@ __all__ = [
     "UsageContext",
     "has_account_payer",
     "record_llm_usage",
-    "record_transcription_usage",
     "record_tts_usage",
     "reporting_scene",
     "reporting_scene_expr",

@@ -10,7 +10,6 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 
 - [x] 2026-12-22 UTC. Verified transcription with simulated providers, including [DashScope](https://github.com/LollaFox/ai-shifu/issues/51).
 - [x] 2026-12-22 UTC. Authorize uploads and enforce shared quotas in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
-- [x] 2026-12-22 04:19 UTC. Record nonbillable provider usage in [#54](https://github.com/LollaFox/ai-shifu/issues/54).
 - [x] 2026-12-22 04:23 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
 - [x] 2026-12-22 04:39 UTC. Integrate editable lesson answers in [#56](https://github.com/LollaFox/ai-shifu/issues/56).
 
@@ -22,25 +21,19 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 
 - [x] 2027-01-01 UTC. Verified both input paths with the deployment model and kept course storage unchanged.
 
+- [x] 2027-01-01 UTC. Removed transcription accounting. Confirmed that both preview and published lessons return text without creating usage records.
+
 ## Surprises & Discoveries
 
-- The pinned LiteLLM public transcription entry point can generate duration usage
-  from the local recording. Its OpenAI SDK transport helper returns reported
-  fields before that normalization and runs without LiteLLM payload callbacks.
-- DashScope returns the transcript in `output.text` or top-level `text` and can
-  report token counts alongside audio duration. Speech and text share the
-  DashScope host and use different API paths.
-
+- LiteLLM provider transforms and its OpenAI transport helper work without
+  global payload callbacks. DashScope needs its native speech path and
+  returns the transcript in `output.text` or top-level `text`.
 - Looking up course settings during lesson loads added eleven SQL statements
   and a Redis probe in a resumed lesson. The API now reports local model
   availability and checks lesson permissions and quotas on upload.
 - Both inputs use the authenticated upload route. It checks the
   request transport origin or configured deployment origin. Redis reserves
   both quotas in one script before the provider call. An uncertain reservation prevents dispatch.
-- Existing charge reports use billable usage or settled ledger entries. The
-  independent worker writes type `1103` with `billable = 0` after each executed
-  invocation. The JSON metadata preserves nullable provider quantities and the
-  full configured identifiers when they exceed the existing column widths.
 - The Live Ask capture worklet already converts microphone samples to 16 kHz
   mono PCM. Dictation drains its final partial frame, releases capture before
   upload and treats a stale transcript as a discarded draft edit.
@@ -63,8 +56,8 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 - 2027-01-01 UTC. Use one deployment model without a course switch. Check
   Redis only on upload and keep permissions tied to the input. An editable
   answer retains its own permissions even when follow-ups are disabled.
-  Imported courses and teacher edits cannot select a model. Reuse the
-  existing usage table for accounting.
+  Imported courses and teacher edits cannot select a model. The quota counters
+  protect provider capacity. Ignore usage fields in responses.
 
 - 2026-12-30 UTC. Limit dictation to inserting text at the current selection.
   The existing composer owns submission, choices, attachments and question
@@ -80,27 +73,27 @@ time across a mobile reload. The course tables remain unchanged.
 ## Context and Orientation
 
 The model binding lives under `flaskr.api.dictation`. The API checks lesson
-access, reserves quota and records usage. MarkdownFlow owns the answer
+access and reserves quota. MarkdownFlow owns the answer
 draft and submission. See
 [operator setup](../../../INSTALL_MANUAL.md#course-dictation).
 
 ## Plan of Work
 
 Check the input against the retained attempt, authorize the requested lesson,
-admit one invocation and record usage independently of delivery.
+admit one invocation and return the transcript.
 
 ## Concrete Steps
 
 Use simulated speech providers, isolated Redis and a test database to verify
-quota admission, lesson access and usage recording. Run the answer and
+quota admission, lesson access and the absence of billing writes. Run the answer and
 follow-up dictation Playwright suites against the learner app.
 
 ## Validation and Acceptance
 
 Changing the deployment model takes effect on restart. Course settings and
 exports contain no ASR configuration. Verify the provider, model, one
-outbound request, WAV integrity and reported usage. Cover revision-specific authorization,
-quota races, cleanup and nonbillable metering. Exercise both written inputs,
+outbound request and WAV integrity. Cover revision-specific authorization,
+quota races and cleanup. Exercise both written inputs,
 including cancellation, microphone ownership, editing, one submission and
 analytics failure. Compare the input and surrounding row on desktop and mobile
 during microphone startup, recording and transcription. Verify that cancellation,
@@ -109,7 +102,7 @@ editable text with normal autosizing.
 
 ## Idempotence and Recovery
 
-Clear `DICTATION_MODEL_ID` and restart to suspend deployment-wide usage.
+Clear `DICTATION_MODEL_ID` and restart to disable dictation.
 Provider failures preserve typing. A failed or abandoned recording is discarded.
 
 ## Interfaces and Dependencies

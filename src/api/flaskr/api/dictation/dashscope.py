@@ -17,8 +17,6 @@ from .contracts import (
     ConfigReader,
     Transcriber,
     TranscriptionError,
-    TranscriptionResult,
-    TranscriptionUsage,
 )
 from .http import deadline_transcriber, private_http_exchange, status_category
 
@@ -41,21 +39,6 @@ def _speech_url(base: str) -> str | None:
     return endpoints.origin + DASHSCOPE_MULTIMODAL_GENERATION_PATH
 
 
-def _reported_usage(value: object) -> TranscriptionUsage | None:
-    if not isinstance(value, dict):
-        return None
-    quantities = {}
-    for name in ("input_tokens", "output_tokens", "total_tokens", "duration"):
-        quantity = value.get(name)
-        if type(quantity) is not int or quantity < 0:
-            continue
-        if name == "duration":
-            quantities["audio_duration_ms"] = quantity * 1000
-        else:
-            quantities[name] = quantity
-    return TranscriptionUsage(**quantities) if quantities else None
-
-
 def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
     """Bind the native speech path to the deployment's DashScope host."""
     try:
@@ -67,9 +50,7 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
     if not re.fullmatch(r"[!-~]+", key) or url is None:
         return None
 
-    async def exchange(
-        wav: bytes, io_timeout: float
-    ) -> TranscriptionResult | TranscriptionError:
+    async def exchange(wav: bytes, io_timeout: float) -> str | TranscriptionError:
         data = "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii")
         audio = {"type": "input_audio", "input_audio": {"data": data}}
         try:
@@ -105,20 +86,19 @@ def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
             body = None
         if not isinstance(body, dict):
             body = {}
-        usage = _reported_usage(body.get("usage"))
         if not response.is_success:
             if (
                 response.status_code == 400
                 and body.get("code") == "CLIENT_ERROR"
                 and body.get("message") == "ASR_RESPONSE_HAVE_NO_WORDS"
             ):
-                return TranscriptionResult("", usage)
-            return TranscriptionError(status_category(response.status_code), usage)
+                return ""
+            return TranscriptionError(status_category(response.status_code))
 
         # Qwen Audio 4 returns the complete transcript at the top level.
         output = body.get("output", body)
         if isinstance(output, dict) and isinstance(text := output.get("text"), str):
-            return TranscriptionResult(text, usage)
-        return TranscriptionError("invalid_response", usage)
+            return text
+        return TranscriptionError("invalid_response")
 
     return deadline_transcriber(exchange)

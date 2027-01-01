@@ -9,8 +9,6 @@ import pytest
 from flask import Flask
 from flaskr.api.dictation import (
     TranscriptionError,
-    TranscriptionResult,
-    TranscriptionUsage,
     get_dictation_model,
     register_dictation,
 )
@@ -74,11 +72,8 @@ def test_multipart_provider_uses_its_own_route_and_credentials(
         )
         selected = get_dictation_model(app)
         assert selected is not None
-        assert (selected.provider, selected.model) == (provider, name)
         assert not calls
-        assert selected.transcribe(b"private-audio", 2) == TranscriptionResult(
-            "private-transcript"
-        )
+        assert selected(b"private-audio", 2) == "private-transcript"
     (request,) = calls
     assert str(request.url) == path
     assert request.headers[key_header] == key_value
@@ -116,12 +111,10 @@ def test_native_litellm_raw_audio_is_private_and_never_replayed(
     assert model is not None
     with caplog.at_level(logging.DEBUG):
         if status == 200:
-            assert model.transcribe(b"private-audio", 2) == TranscriptionResult(
-                "private-result", TranscriptionUsage(audio_duration_ms=1250)
-            )
+            assert model(b"private-audio", 2) == "private-result"
         else:
             with pytest.raises(TranscriptionError) as failed:
-                model.transcribe(b"private-audio", 2)
+                model(b"private-audio", 2)
             assert failed.value.category == (
                 "rate_limited" if status == 429 else "provider_unavailable"
             )
@@ -163,7 +156,7 @@ def test_unsupported_or_insecure_bindings_do_not_enable_dictation(
     assert get_dictation_model(site(model, **config)) is None
 
 
-def test_gemini_uses_transcription_interactions_and_only_explicit_usage(
+def test_gemini_uses_transcription_interactions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
 
@@ -191,10 +184,7 @@ def test_gemini_uses_transcription_interactions_and_only_explicit_usage(
         site("gemini/gemini-3.5-transcribe", GEMINI_API_KEY="test-key")
     )
     assert model is not None
-    assert model.transcribe(b"private-audio", 2) == TranscriptionResult(
-        "private-result",
-        TranscriptionUsage(input_tokens=3, input_audio_tokens=2, output_tokens=0),
-    )
+    assert model(b"private-audio", 2) == "private-result"
     (request,) = calls
     assert request.url.path == "/v1beta/interactions"
     assert request.headers["x-goog-api-key"] == "test-key"
@@ -225,9 +215,7 @@ def test_azure_deployment_does_not_use_openai_credentials(
         )
     )
     assert model is not None
-    assert model.transcribe(b"private-audio", 2) == TranscriptionResult(
-        "private-result"
-    )
+    assert model(b"private-audio", 2) == "private-result"
     (request,) = calls
     assert request.url.host == "azure.invalid"
     assert (
@@ -253,7 +241,5 @@ def test_malformed_native_success_is_not_silence(
         site("elevenlabs/scribe_v1", ELEVENLABS_API_KEY="example")
     )
     assert model is not None
-    with pytest.raises(TranscriptionError, match="invalid_response") as failed:
-        model.transcribe(b"audio", 2)
-    if "usage" in body:
-        assert failed.value.usage == TranscriptionUsage(total_tokens=0)
+    with pytest.raises(TranscriptionError, match="invalid_response"):
+        model(b"audio", 2)

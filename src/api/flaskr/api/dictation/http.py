@@ -10,7 +10,6 @@ from .contracts import (
     Transcriber,
     TranscriptionError,
     TranscriptionErrorCategory,
-    TranscriptionResult,
 )
 
 _private_call = ContextVar("dictation_http_call", default=False)
@@ -59,17 +58,15 @@ def status_category(status: int) -> TranscriptionErrorCategory:
 
 
 def deadline_transcriber(
-    exchange: Callable[
-        [bytes, float], Awaitable[TranscriptionResult | TranscriptionError]
-    ],
+    exchange: Callable[[bytes, float], Awaitable[str | TranscriptionError]],
 ) -> Transcriber:
     """Stop one async HTTP exchange at its deadline before raising a safe error."""
 
-    def transcribe(wav: bytes, timeout: float) -> TranscriptionResult:
+    def transcribe(wav: bytes, timeout: float) -> str:
         loop = asyncio.new_event_loop()
         deadline = loop.time() + timeout
 
-        async def run_exchange() -> TranscriptionResult | TranscriptionError:
+        async def run_exchange() -> str | TranscriptionError:
             async with asyncio.timeout_at(deadline):
                 return await exchange(wav, timeout)
 

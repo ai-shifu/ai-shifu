@@ -9,9 +9,7 @@ from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
-from flaskr.api import dictation as adapters
 from flaskr.api import langfuse_markdownflow
-from flaskr.api.dictation import TranscriptionResult
 from flaskr.api.langfuse import MockClient
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE
@@ -77,12 +75,7 @@ def _dictation_lesson(
     publish_shifu_draft(app, course.user_bid, course.course_bid, "", sync_summary=True)
     monkeypatch.setattr(langfuse_markdownflow, "get_langfuse_client", MockClient)
     send = Mock()
-    monkeypatch.setitem(adapters._ADAPTERS, "simulated", lambda _read, _model: send)
-    monkeypatch.setitem(app.config, "DICTATION_MODEL_ID", "simulated/transcribe")
-    monkeypatch.setitem(
-        app.extensions, "dictation_model", app.extensions["dictation_model"]
-    )
-    adapters.register_dictation(app)
+    monkeypatch.setitem(app.extensions, "dictation_model", send)
     redis = Mock()
     redis.eval.return_value = 1
     monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)
@@ -156,7 +149,7 @@ def test_dictate_remaining_questions_after_targeted_answer(
             reloaded = learner.controls()[index]
             assert reloaded["element_bid"] == target
             assert reloaded["is_dictation_anchor"] is True
-            send.return_value = TranscriptionResult(f"Draft {index}")
+            send.return_value = f"Draft {index}"
             result = learner.upload(target)
             assert result["code"] == 0, result
             assert result["data"] == {"text": f"Draft {index}"}
@@ -182,7 +175,7 @@ def test_pending_native_answer_dictation_rejects_an_incompatible_session(
     learner = _DictationClassroom(app, course, course.user_bid)
     learner.run()
     pending = next(iter(learner.answers()))
-    send.return_value = TranscriptionResult("Draft")
+    send.return_value = "Draft"
     assert learner.upload(pending)["data"] == {"text": "Draft"}
     redis.eval.assert_called_once()
     send.assert_called_once()
@@ -221,7 +214,7 @@ def test_remaining_dictation_target_expires_when_the_session_restarts(
     send.assert_not_called()
     current = list(learner.answers())[-2]
     assert current != first
-    send.return_value = TranscriptionResult("Fresh draft")
+    send.return_value = "Fresh draft"
     assert learner.upload(current)["data"] == {"text": "Fresh draft"}
 
 
@@ -235,8 +228,8 @@ def test_multiple_deferred_questions_keep_controls_and_individual_answers(
     course, send, redis = _dictation_lesson(app, monkeypatch, prompts)
     upload = _DictationClassroom(app, course, course.user_bid).upload
     send.side_effect = [
-        TranscriptionResult("Answer A"),
-        TranscriptionResult("Answer B"),
+        "Answer A",
+        "Answer B",
     ]
 
     def run(
