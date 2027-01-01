@@ -647,6 +647,7 @@
       "upgradeNow": "อัปเกรดตอนนี้"
     },
     "emptyValidityLabel": "--",
+    "frozenPack": "ถูกระงับ",
     "subscription": {
       "accessUntil": "ใช้งานได้ถึง",
       "autoRenew": "เปิดต่ออายุอัตโนมัติ",
@@ -672,10 +673,11 @@
       "creditType": "ประเภท",
       "validUntil": "ใช้ได้ถึง"
     },
-    "topupAvailabilityLabel": "ไม่จำกัดเวลา",
-    "topupAvailabilityTooltip": "ใช้ได้หลังเปิดใช้แพ็กเกจที่ยังมีผลอย่างน้อยหนึ่งแพ็กเกจ",
-    "totalCreditsDescription": "ใช้เครดิตจากแพ็กเกจก่อน แล้วจึงใช้เครดิตจากชุดเติม",
-    "totalCreditsLabel": "ยอดคงเหลือ",
+    "topupAvailabilityLabel": "ไม่มีวันหมดอายุ",
+    "topupAvailabilityTooltip": "ชุดเครดิตไม่มีวันหมดอายุ ต้องมีแพ็กเกจที่ใช้งานอยู่จึงจะใช้ชุดเครดิตได้",
+    "totalCreditsDescription": "ระบบจะใช้เครดิตแพ็กเกจและเครดิตของขวัญที่หมดอายุก่อน จากนั้นจึงใช้ชุดเครดิต",
+    "totalCreditsLabel": "เครดิตที่ใช้ได้ตอนนี้",
+    "unavailablePack": "ใช้ไม่ได้ชั่วคราว",
     "usageTable": {
       "columns": {
         "scene": "รายการใช้เครดิต"
@@ -763,6 +765,7 @@
   "ledger": {
     "bucketDescription": "ดูชุดเครดิตตามแหล่งที่มา ยอดคงเหลือปัจจุบัน และลำดับที่จะใช้เมื่อตัดเครดิตจริงในภายหลัง",
     "category": {
+      "gift": "เครดิตของขวัญ",
       "subscription": "เครดิตแพ็กเกจ",
       "topup": "ชุดเครดิต"
     },
@@ -779,7 +782,7 @@
       "release": "ปล่อย"
     },
     "loadError": "โหลดแหล่งเครดิตไม่สำเร็จ โปรดลองรีเฟรชแล้วลองอีกครั้ง",
-    "neverExpires": "ใช้อายุตามเครดิตแพ็กเกจ",
+    "neverExpires": "ไม่มีวันหมดอายุ",
     "pagination": {
       "page": "หน้า {page} / {pageCount} รวม {total} รายการบัญชี"
     },
@@ -1068,16 +1071,19 @@
     "dailyBalanceTitle": "เครดิตแพ็กเกจรายวัน",
     "dailyTitle": "สมาชิกรายวัน",
     "description": "ดูสถานะสมาชิก ยอดเครดิต และการดำเนินการด้านบัญชีถัดไป",
-    "expired": "หมดอายุแล้ว",
-    "expiresInDays": "หมดอายุใน {days} วัน",
+    "expired": "แพ็กเกจหมดอายุแล้ว",
+    "expiresInDays": "แพ็กเกจหมดอายุใน {days} วัน",
+    "frozenPack": "ชุดเครดิตถูกระงับ",
     "monthlyBalanceTitle": "เครดิตแพ็กเกจรายเดือน",
     "monthlyTitle": "สมาชิกรายเดือน",
-    "nonMemberBalanceTitle": "ยอดเครดิต",
+    "nonMemberBalanceTitle": "ใช้ได้ตอนนี้",
     "nonMemberTitle": "ไม่มีสมาชิก",
     "placeholderValue": "--",
+    "renewCta": "ต่ออายุ",
     "subscriptionPending": "เร็ว ๆ นี้",
     "subscriptionStatusLabel": "สถานะสมาชิก",
     "summaryTitle": "เครดิต",
+    "unavailablePack": "ชุดเครดิตใช้ไม่ได้ชั่วคราว",
     "upgradeCta": "อัปเกรด",
     "usageCta": "ดูรายละเอียด",
     "yearlyBalanceTitle": "เครดิตแพ็กเกจรายปี",

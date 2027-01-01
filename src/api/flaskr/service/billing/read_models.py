@@ -37,6 +37,8 @@ from sqlalchemy import case, or_, select
 from .bucket_categories import (
     OrderTypeLoader,
     resolve_credit_bucket_priority,
+    resolve_wallet_bucket_runtime_category,
+    wallet_bucket_requires_active_subscription,
 )
 from .campaigns import resolve_catalog_campaign_payload
 from .consts import (
@@ -53,6 +55,8 @@ from .consts import (
     BILLING_SUBSCRIPTION_STATUS_PAUSED,
     BILLING_TRIAL_PRODUCT_CODE,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
+    CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
+    CREDIT_BUCKET_CATEGORY_TOPUP,
     CREDIT_LEDGER_ENTRY_TYPE_GRANT,
     CREDIT_SOURCE_TYPE_LABELS,
     CREDIT_SOURCE_TYPE_MANUAL,
@@ -70,6 +74,7 @@ from .dtos import (
     AdminBillingFocusTeacherDTO,
     AdminBillingFocusTeachersPageDTO,
     BillingCatalogDTO,
+    BillingCreditBalanceDTO,
     BillingEntitlementsPageDTO,
     BillingLedgerPageDTO,
     BillingOverviewDTO,
@@ -175,9 +180,7 @@ from .serializers import (
     serialize_wallet_bucket as _serialize_wallet_bucket,
 )
 from .trials import resolve_new_creator_trial_offer
-from .wallets import (
-    calculate_credit_wallet_snapshot_values,
-)
+from .wallets import CreditWalletSnapshot, load_credit_wallet_snapshot
 
 if TYPE_CHECKING:
     from flask import Flask
@@ -668,6 +671,85 @@ def build_billing_catalog(app: Flask) -> BillingCatalogDTO:
         return BillingCatalogDTO(plans=plans, topups=topups)
 
 
+def _credit_balances(
+    snapshot: CreditWalletSnapshot, creator_bid: str
+) -> list[BillingCreditBalanceDTO]:
+    # Billing priority is shared by plan credits and independent grants.
+    # Group only after eligibility has been decided by the wallet snapshot.
+    # Only legacy rows can need an order lookup to resolve the runtime category.
+    load_order_type = _build_wallet_bucket_order_type_loader(
+        [
+            bucket
+            for bucket in snapshot.available_buckets + snapshot.unavailable_buckets
+            if bucket.bucket_category
+            not in (CREDIT_BUCKET_CATEGORY_SUBSCRIPTION, CREDIT_BUCKET_CATEGORY_TOPUP)
+        ],
+        creator_bid=creator_bid,
+    )
+    plan: dict[datetime | None, Decimal] = {}
+    gifts: dict[datetime | None, Decimal] = {}
+    pack = Decimal(0)
+    held = Decimal(0)
+    for bucket in snapshot.available_buckets:
+        if (
+            resolve_wallet_bucket_runtime_category(
+                bucket, load_order_type=load_order_type
+            )
+            == CREDIT_BUCKET_CATEGORY_TOPUP
+        ):
+            pack += bucket.available_credits
+            continue
+        group = (
+            plan
+            if wallet_bucket_requires_active_subscription(
+                bucket, load_order_type=load_order_type
+            )
+            else gifts
+        )
+        expiry = bucket.effective_to
+        group[expiry] = group.get(expiry, Decimal(0)) + bucket.available_credits
+
+    # Pack ownership survives the eligibility window. Other expired credits do not.
+    for bucket in snapshot.unavailable_buckets:
+        if (
+            resolve_wallet_bucket_runtime_category(
+                bucket, load_order_type=load_order_type
+            )
+            == CREDIT_BUCKET_CATEGORY_TOPUP
+        ):
+            held += bucket.available_credits
+
+    balances = [
+        BillingCreditBalanceDTO(
+            category=category,
+            amount=credit_decimal_to_number(amount),
+            effective_to=expiry,
+            status="available",
+        )
+        for category, group in (("subscription", plan), ("gift", gifts))
+        for expiry, amount in sorted(
+            group.items(), key=lambda pair: pair[0] or NAIVE_DATETIME_MAX
+        )
+    ]
+    if pack:
+        balances.append(
+            BillingCreditBalanceDTO(
+                category="topup",
+                amount=credit_decimal_to_number(pack),
+                status="available",
+            )
+        )
+    if held:
+        balances.append(
+            BillingCreditBalanceDTO(
+                category="topup",
+                amount=credit_decimal_to_number(held),
+                status="unavailable" if snapshot.has_active_subscription else "frozen",
+            )
+        )
+    return balances
+
+
 def build_billing_overview(
     app: Flask,
     creator_bid: str,
@@ -684,17 +766,17 @@ def build_billing_overview(
 
         wallet_payload = _serialize_wallet(wallet)
         available_credits = Decimal(0)
+        credit_balances = []
         if wallet is not None:
-            available_credits, reserved_credits = (
-                calculate_credit_wallet_snapshot_values(
-                    wallet,
-                    snapshot_at=now_utc(),
-                )
-            )
+            snapshot = load_credit_wallet_snapshot(wallet, snapshot_at=now_utc())
+            available_credits = snapshot.available_credits
+            credit_balances = _credit_balances(snapshot, normalized_creator_bid)
             wallet_payload.available_credits = credit_decimal_to_number(
                 available_credits
             )
-            wallet_payload.reserved_credits = credit_decimal_to_number(reserved_credits)
+            wallet_payload.reserved_credits = credit_decimal_to_number(
+                snapshot.reserved_credits
+            )
         subscription_payload = _serialize_subscription(app, subscription)
         if subscription is not None and subscription_payload is not None:
             subscription_payload.has_waiting_plan = has_waiting_plan(subscription)
@@ -712,6 +794,7 @@ def build_billing_overview(
         return BillingOverviewDTO(
             creator_bid=normalized_creator_bid,
             wallet=wallet_payload,
+            credit_balances=credit_balances,
             subscription=subscription_payload,
             billing_alerts=_build_billing_alerts(wallet_payload, subscription),
             trial_offer=trial_offer,

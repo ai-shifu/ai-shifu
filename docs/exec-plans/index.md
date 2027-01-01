@@ -275,6 +275,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Stop model requests after lesson completion](./completed/stop-markdownflow-after-finish.md)
 - [Secure learner Stripe payment synchronization](./completed/stripe-payment-sync-security.md)
 - [Stop Stripe Refund Credit Regrant](./completed/stripe-refund-credit-reversal.md)
+- [Show spendable credits and frozen packs to teachers](./completed/teacher-credit-availability.md)
 - [Compact older long teaching with exact source reads](./completed/teaching-history-compaction.md)
 - [Review product translations against the Chinese source](./completed/translation-source-review.md)
 - [Trusted Client IP Resolution](./completed/trusted-client-ip.md)

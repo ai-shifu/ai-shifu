@@ -163,18 +163,19 @@ describe('formatBillingCredits', () => {
 });
 
 describe('formatBillingCreditBalance', () => {
-  test('floors fractional balances to integers and keeps thousands separators', () => {
-    expect(formatBillingCreditBalance(5)).toBe('5');
-    expect(formatBillingCreditBalance(1.25)).toBe('1');
-    expect(formatBillingCreditBalance(1.99)).toBe('1');
-    expect(formatBillingCreditBalance(10000)).toBe('10,000');
-    expect(formatBillingCreditBalance(32277.76)).toBe('32,277');
-    expect(formatBillingCreditBalance(32277.76, 'fr-FR')).toBe('32 277');
+  test('matches the detail rows for fractional balances and locale separators', () => {
+    expect(formatBillingCreditBalance(5)).toBe('5.00');
+    expect(formatBillingCreditBalance(0.25)).toBe('0.25');
+    expect(formatBillingCreditBalance(0.0025)).toBe('0.0025');
+    expect(formatBillingCreditBalance(1.99)).toBe('1.99');
+    expect(formatBillingCreditBalance(10000)).toBe('10,000.00');
+    expect(formatBillingCreditBalance(32277.76)).toBe('32,277.76');
+    expect(formatBillingCreditBalance(32277.76, 'fr-FR')).toBe('32 277,76');
   });
 
   test('falls back to zero for non-finite or nullish input', () => {
-    expect(formatBillingCreditBalance(NaN)).toBe('0');
-    expect(formatBillingCreditBalance(Number.POSITIVE_INFINITY)).toBe('0');
+    expect(formatBillingCreditBalance(NaN)).toBe('0.00');
+    expect(formatBillingCreditBalance(Number.POSITIVE_INFINITY)).toBe('0.00');
   });
 });
 

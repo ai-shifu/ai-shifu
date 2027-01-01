@@ -477,7 +477,7 @@ describe('AdminLayout', () => {
       status: 'active' as const,
       billing_provider: 'stripe' as const,
       current_period_start_at: '2026-04-01T00:00:00Z',
-      current_period_end_at: '2026-05-01T00:00:00Z',
+      current_period_end_at: '2099-05-01T00:00:00Z',
       grace_period_end_at: null,
       cancel_at_period_end: false,
       next_product_bid: null,
@@ -1276,7 +1276,7 @@ describe('AdminLayout', () => {
     expect(
       screen.getByText('module.billing.sidebar.nonMemberBalanceTitle'),
     ).toBeInTheDocument();
-    expect(screen.getByText('12,500')).toBeInTheDocument();
+    expect(screen.getByText('12,500.00')).toBeInTheDocument();
     const billingCard = screen.getByTestId('admin-billing-sidebar-card');
     expect(billingCard).not.toHaveAttribute('role');
     expect(billingCard).not.toHaveAttribute('tabindex');
@@ -1377,7 +1377,7 @@ describe('AdminLayout', () => {
     ).toHaveAttribute('href', '/admin/billing?tab=packages');
     expect(
       screen.getByTestId('admin-billing-sidebar-balance'),
-    ).toHaveTextContent('0');
+    ).toHaveTextContent('0.00');
     expect(
       screen.queryByText('module.billing.sidebar.placeholderValue'),
     ).not.toBeInTheDocument();

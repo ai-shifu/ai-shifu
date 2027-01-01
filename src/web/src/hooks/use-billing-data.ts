@@ -34,11 +34,13 @@ export function useBillingOverview() {
   );
 }
 
-export function useBillingWalletBuckets() {
+export function useBillingWalletBuckets(enabled = true) {
   const billingEnabled = useBillingEnabled();
 
   return useSWR<BillingWalletBucketList>(
-    billingEnabled ? buildBillingSwrKey(BILLING_WALLET_BUCKETS_SWR_KEY) : null,
+    billingEnabled && enabled
+      ? buildBillingSwrKey(BILLING_WALLET_BUCKETS_SWR_KEY)
+      : null,
     async () =>
       (await api.getBillingWalletBuckets(
         {},

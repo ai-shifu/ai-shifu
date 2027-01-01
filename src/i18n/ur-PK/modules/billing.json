@@ -647,6 +647,7 @@
       "upgradeNow": "ابھی اپ گریڈ کریں۔"
     },
     "emptyValidityLabel": "--",
+    "frozenPack": "منجمد",
     "subscription": {
       "accessUntil": "کے لیے دستیاب ہے۔",
       "autoRenew": "خودکار تجدید",
@@ -672,10 +673,11 @@
       "creditType": "قسم",
       "validUntil": "میعاد ختم ہونے کی تاریخ"
     },
-    "topupAvailabilityLabel": "غیر معینہ مدت تک",
-    "topupAvailabilityTooltip": "اسے کسی بھی درست پلان کو چالو کرنے کے بعد ہی استعمال کیا جا سکتا ہے۔",
-    "totalCreditsDescription": "پہلے پلان کے کریڈٹس، پھر کریڈٹ پیک استعمال ہوتا ہے",
-    "totalCreditsLabel": "بیلنس",
+    "topupAvailabilityLabel": "میعاد ختم نہیں ہوتی",
+    "topupAvailabilityTooltip": "کریڈٹ پیک کی میعاد ختم نہیں ہوتی۔ انہیں استعمال کرنے کے لیے فعال پلان درکار ہے۔",
+    "totalCreditsDescription": "پلان اور تحفے کے کریڈٹس میں سے پہلے وہ استعمال ہوتے ہیں جن کی میعاد پہلے ختم ہوتی ہے۔ کریڈٹ پیک سب سے آخر میں استعمال ہوتے ہیں۔",
+    "totalCreditsLabel": "دستیاب کریڈٹس",
+    "unavailablePack": "دستیاب نہیں",
     "usageTable": {
       "columns": {
         "scene": "کھپت کی اشیاء"
@@ -763,6 +765,7 @@
   "ledger": {
     "bucketDescription": "کریڈٹس سورس بالٹی، موجودہ بیلنس، اور اس ترتیب کو دیکھیں جس میں بعد میں اصل کٹوتیاں کی جائیں گی۔",
     "category": {
+      "gift": "تحفے میں ملے کریڈٹس",
       "subscription": "پلان کے کریڈٹس",
       "topup": "کریڈٹ پیک"
     },
@@ -779,7 +782,7 @@
       "release": "محفوظ کریڈٹس کی بحالی"
     },
     "loadError": "کریڈٹس کا ماخذ پڑھنے میں ناکام، براہ کرم ریفریش کریں اور دوبارہ کوشش کریں۔",
-    "neverExpires": "پلان کے کریڈٹس کی میعاد کے مطابق",
+    "neverExpires": "میعاد ختم نہیں ہوتی",
     "pagination": {
       "page": "صفحہ {page} / {pageCount}، کل {total} لیجرز"
     },
@@ -1068,16 +1071,19 @@
     "dailyBalanceTitle": "روزانہ پلان بیلنس",
     "dailyTitle": "روزانہ کی رکنیت",
     "description": "ممبر کی حیثیت، کریڈٹس بیلنس اور اس کے بعد اکاؤنٹنگ کی کارروائیوں کو چیک کریں۔",
-    "expired": "میعاد ختم",
-    "expiresInDays": "{days} دنوں میں ختم ہو جائے گا۔",
+    "expired": "پلان ختم ہو گیا",
+    "expiresInDays": "پلان {days} دن میں ختم ہوگا",
+    "frozenPack": "پیک منجمد ہے",
     "monthlyBalanceTitle": "ماہانہ پلان بیلنس",
     "monthlyTitle": "ماہانہ رکنیت",
-    "nonMemberBalanceTitle": "کریڈٹس بیلنس",
+    "nonMemberBalanceTitle": "ابھی دستیاب",
     "nonMemberTitle": "غیر رکن",
     "placeholderValue": "--",
+    "renewCta": "تجدید کریں",
     "subscriptionPending": "جلد ہی کھل رہا ہے۔",
     "subscriptionStatusLabel": "رکنیت کی حیثیت",
     "summaryTitle": "کریڈٹس",
+    "unavailablePack": "پیک دستیاب نہیں",
     "upgradeCta": "اپ گریڈ کریں۔",
     "usageCta": "تفصیلات دیکھیں",
     "yearlyBalanceTitle": "سالانہ پلان بیلنس",

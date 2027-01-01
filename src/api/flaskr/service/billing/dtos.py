@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from flaskr.common.swagger import register_schema_to_swagger
 from pydantic import BaseModel, ConfigDict, Field
@@ -210,11 +210,22 @@ class BillingTrialWelcomeAckDTO(BillingBaseDTO):
 
 
 @register_schema_to_swagger
+class BillingCreditBalanceDTO(BillingBaseDTO):
+    """Group an owned balance by display category, availability and expiry."""
+
+    category: Literal["subscription", "gift", "topup"]
+    amount: int | float
+    status: Literal["available", "frozen", "unavailable"]
+    effective_to: datetime | None = None
+
+
+@register_schema_to_swagger
 class BillingOverviewDTO(BillingBaseDTO):
     """Represent the billing overview API payload."""
 
     creator_bid: str
     wallet: BillingWalletSnapshotDTO
+    credit_balances: list[BillingCreditBalanceDTO] = Field(default_factory=list)
     subscription: BillingSubscriptionDTO | None = None
     billing_alerts: list[BillingAlertDTO]
     trial_offer: BillingTrialOfferDTO

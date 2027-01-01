@@ -6,6 +6,7 @@ import type { CreatorBillingOverview } from '@/types/billing';
 import {
   formatBillingCreditBalance,
   formatBillingExpiryCountdown,
+  isBillingPlanExpired,
 } from '@/lib/billing';
 import {
   BILLING_DETAILS_HREF,
@@ -30,20 +31,34 @@ export function BillingSidebarCard({
   onNavigate,
   isLoading = false,
 }: BillingSidebarCardProps) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { trackEvent } = useTracking();
   const availableCredits = overview?.wallet?.available_credits;
   const shouldShowCredits = !isLoading && availableCredits != null;
   const creditsValue = shouldShowCredits
-    ? formatBillingCreditBalance(availableCredits ?? 0)
+    ? formatBillingCreditBalance(availableCredits, i18n.language)
     : t('module.billing.sidebar.placeholderValue');
 
-  const expiryCountdown = !isLoading
-    ? formatBillingExpiryCountdown(
-        t as (key: string, opts?: Record<string, unknown>) => string,
-        overview?.subscription?.current_period_end_at,
+  const heldPack = shouldShowCredits
+    ? overview?.credit_balances?.find(
+        row =>
+          row.category === 'topup' &&
+          row.status !== 'available' &&
+          row.amount > 0,
       )
-    : '';
+    : undefined;
+  const expired = !isLoading && isBillingPlanExpired(overview?.subscription);
+  const packagesLabel = expired
+    ? t('module.billing.sidebar.renewCta')
+    : t('module.billing.sidebar.upgradeCta');
+  const expiryCountdown = expired
+    ? t('module.billing.sidebar.expired')
+    : !isLoading
+      ? formatBillingExpiryCountdown(
+          t as (key: string, opts?: Record<string, unknown>) => string,
+          overview?.subscription?.current_period_end_at,
+        )
+      : '';
 
   const trackPackagesClick = () => {
     try {
@@ -63,9 +78,7 @@ export function BillingSidebarCard({
       <Link
         href={BILLING_PACKAGES_HREF}
         onNavigate={onNavigate}
-        aria-label={`${t('module.billing.sidebar.summaryTitle')} ${t(
-          'module.billing.sidebar.upgradeCta',
-        )}`}
+        aria-label={`${t('module.billing.sidebar.summaryTitle')} ${packagesLabel}`}
         className='absolute inset-0 z-0 rounded-[var(--border-radius-rounded-xl,14px)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-400'
         data-testid='admin-billing-sidebar-primary-link'
         onClick={event => {
@@ -80,7 +93,7 @@ export function BillingSidebarCard({
         }}
       />
       <div className='pointer-events-none relative z-10'>
-        <div className='flex items-center justify-between gap-3 border-b border-[rgba(0,0,0,0.05)] pb-3 mr-1'>
+        <div className='flex flex-wrap items-center justify-between gap-2 border-b border-[rgba(0,0,0,0.05)] pb-3 mr-1'>
           <div className='flex min-w-0 items-center gap-2.5'>
             <div className='flex shrink-0 items-center justify-center text-slate-950'>
               <Crown className='h-4 w-4' />
@@ -90,36 +103,44 @@ export function BillingSidebarCard({
             </p>
           </div>
           <span
-            className='inline-flex h-6 min-h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-slate-950 px-4 py-0 text-sm font-semibold leading-5 text-white'
+            className='inline-flex min-h-6 items-center text-center rounded-full bg-slate-950 px-4 py-0 text-sm font-semibold leading-5 text-white'
             {...buildOnboardingTargetProps(
               ONBOARDING_TARGET_IDS.billingUpgrade,
             )}
           >
-            {t('module.billing.sidebar.upgradeCta')}
+            {packagesLabel}
           </span>
         </div>
         <div className='pt-3'>
           <div
-            className='flex min-w-0 items-center justify-between gap-3 text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-normal,400)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-card-foreground,#0A0A0A)]'
+            className='flex min-w-0 flex-wrap items-center justify-between gap-x-2 text-sm leading-5 text-[var(--base-card-foreground,#0A0A0A)]'
             {...buildOnboardingTargetProps(
               ONBOARDING_TARGET_IDS.billingBalance,
             )}
           >
-            <span className='shrink-0'>
-              {t('module.billing.sidebar.nonMemberBalanceTitle')}
-            </span>
+            <span>{t('module.billing.sidebar.nonMemberBalanceTitle')}</span>
             <span
-              className='truncate pr-1'
+              className='break-all pr-1 font-semibold tabular-nums'
               data-testid='admin-billing-sidebar-balance'
             >
               {creditsValue}
             </span>
           </div>
-          <div className='flex min-w-0 items-center justify-between gap-3 pt-2.5 text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-normal,400)] leading-[var(--text-sm-line-height,20px)] text-[rgba(10,10,10,0.45)]'>
+          {heldPack && (
+            <div className='flex flex-wrap items-center justify-between gap-x-2 pt-1.5 text-sm text-slate-600'>
+              <span>
+                {heldPack.status === 'frozen'
+                  ? t('module.billing.sidebar.frozenPack')
+                  : t('module.billing.sidebar.unavailablePack')}
+              </span>
+              <span className='break-all pr-1 tabular-nums'>
+                {formatBillingCreditBalance(heldPack.amount, i18n.language)}
+              </span>
+            </div>
+          )}
+          <div className='flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-2.5 text-sm leading-5 text-slate-600'>
             <div className='min-w-0'>
-              {expiryCountdown ? (
-                <p className='truncate'>{expiryCountdown}</p>
-              ) : null}
+              {expiryCountdown ? <p>{expiryCountdown}</p> : null}
             </div>
             <Link
               href={BILLING_DETAILS_HREF}

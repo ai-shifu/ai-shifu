@@ -34,18 +34,19 @@ import {
 import { useTracking } from '@/hooks/use-tracking';
 import { toast } from '@/hooks/use-toast';
 import type {
-  BillingBucketCategory,
+  BillingCreditBalance,
+  BillingSubscription,
   BillingWalletBucket,
 } from '@/types/billing';
 import {
   formatBillingCreditBalance,
-  formatBillingCreditDetail,
+  isBillingPlanExpired,
+  isBillingSubscriptionActive,
   formatBillingCompactDateTime,
   parseBillingDateValue,
   registerBillingTranslationUsage,
   resolveBillingBucketCategoryLabel,
 } from '@/lib/billing';
-import type { BillingSubscription } from '@/types/billing';
 
 type BillingCreditDetailsPanelProps = {
   onUpgrade?: () => void;
@@ -57,129 +58,114 @@ const SUBSCRIPTION_RENEWAL_EVENTS = {
   result: 'creator_subscription_renewal_result',
 } as const;
 
-type CategorySummaryRow = {
-  category: BillingBucketCategory;
-  availableCredits: number;
-  effectiveTo: string | null;
-};
-
-const CATEGORY_ORDER: BillingBucketCategory[] = ['subscription', 'topup'];
-const SUBSCRIPTION_FREE_SOURCE_TYPES = new Set(['gift', 'manual']);
-
-function isBucketInCurrentWindow(
-  bucket: BillingWalletBucket,
-  now: Date,
-): boolean {
-  const effectiveFrom = parseBillingDateValue(bucket.effective_from);
-  const effectiveTo = parseBillingDateValue(bucket.effective_to);
-
-  return (
-    (!effectiveFrom || effectiveFrom <= now) &&
-    (!effectiveTo || effectiveTo > now)
-  );
-}
-
-function hasBucketStarted(bucket: BillingWalletBucket, now: Date): boolean {
-  const effectiveFrom = parseBillingDateValue(bucket.effective_from);
-
-  return !effectiveFrom || effectiveFrom <= now;
-}
-
-function bucketRequiresActiveSubscription(
-  bucket: BillingWalletBucket,
-): boolean {
-  if (bucket.category === 'topup') {
-    return true;
-  }
-
-  return !SUBSCRIPTION_FREE_SOURCE_TYPES.has(bucket.source_type);
-}
-
-function buildCategorySummary(
+// Older servers return the total in the overview but only expose individual buckets.
+function buildLegacyBalances(
   buckets: BillingWalletBucket[],
   hasActiveSubscription: boolean,
   now = new Date(),
-): CategorySummaryRow[] {
-  return CATEGORY_ORDER.flatMap<CategorySummaryRow>(category => {
-    const activeBuckets = buckets.filter(
-      bucket =>
-        bucket.category === category &&
-        bucket.status === 'active' &&
-        Number(bucket.available_credits || 0) > 0 &&
-        (category === 'topup'
-          ? hasBucketStarted(bucket, now)
-          : isBucketInCurrentWindow(bucket, now) &&
-            (hasActiveSubscription ||
-              !bucketRequiresActiveSubscription(bucket))),
+): BillingCreditBalance[] {
+  const groups = new Map<string, BillingCreditBalance>();
+  for (const bucket of buckets) {
+    const start = parseBillingDateValue(bucket.effective_from);
+    if (
+      bucket.status !== 'active' ||
+      bucket.available_credits <= 0 ||
+      (start && start > now)
+    ) {
+      continue;
+    }
+
+    const expiry = parseBillingDateValue(bucket.effective_to);
+    const expired = !!expiry && expiry <= now;
+    let category: BillingCreditBalance['category'] = bucket.category;
+    let status: BillingCreditBalance['status'] = 'available';
+    if (category === 'topup') {
+      if (!hasActiveSubscription) status = 'frozen';
+      else if (expired) status = 'unavailable';
+    } else {
+      if (expired) continue;
+      if (bucket.source_type === 'gift' || bucket.source_type === 'manual') {
+        category = 'gift';
+      } else if (!hasActiveSubscription) {
+        continue;
+      }
+    }
+
+    const effective_to =
+      category === 'topup' ? null : (expiry?.toISOString() ?? null);
+    const key = `${category}:${status}:${effective_to}`;
+    const group = groups.get(key) ?? {
+      category,
+      status,
+      effective_to,
+      amount: 0,
+    };
+    group.amount += Number(bucket.available_credits);
+    groups.set(key, group);
+  }
+  return Array.from(groups.values()).sort((a, b) =>
+    a.effective_to && b.effective_to
+      ? a.effective_to.localeCompare(b.effective_to)
+      : Number(!a.effective_to) - Number(!b.effective_to),
+  );
+}
+
+const BALANCE_ROW_CLASS =
+  'grid grid-cols-[minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1.25fr)] items-center [overflow-wrap:anywhere] sm:grid-cols-[1.4fr_0.7fr_0.9fr] border-b border-[var(--base-border,#E5E5E5)]';
+
+const CATEGORY_ORDER: BillingCreditBalance['category'][] = [
+  'subscription',
+  'gift',
+  'topup',
+];
+
+function buildSummaryRows(
+  balances: BillingCreditBalance[],
+): BillingCreditBalance[] {
+  return CATEGORY_ORDER.flatMap<BillingCreditBalance>(category => {
+    const rows = balances.filter(
+      row => row.category === category && row.amount > 0,
     );
-
-    if (activeBuckets.length === 0) {
-      return [
-        {
-          category,
-          availableCredits: 0,
-          effectiveTo: null,
-        },
-      ];
-    }
-
-    // A top-up window controls availability, not ownership. Only plan credits expire.
-    const creditsByExpiry = new Map<number, number>();
-    for (const bucket of activeBuckets) {
-      const expiry =
-        category === 'subscription'
-          ? parseBillingDateValue(bucket.effective_to)
-          : null;
-      const key = expiry?.getTime() ?? Infinity;
-      creditsByExpiry.set(
-        key,
-        (creditsByExpiry.get(key) ?? 0) + Number(bucket.available_credits),
-      );
-    }
-
-    return Array.from(creditsByExpiry)
-      .sort(([a], [b]) => a - b)
-      .map(([expiry, availableCredits]) => ({
-        category,
-        availableCredits,
-        effectiveTo: Number.isFinite(expiry)
-          ? new Date(expiry).toISOString()
-          : null,
-      }));
+    if (rows.length || category === 'gift') return rows;
+    return [{ category, amount: 0, effective_to: null, status: 'available' }];
   });
 }
 
 function CategoryValidityCell({
-  availableCredits,
-  category,
-  effectiveTo,
-  locale,
-  emptyValidityLabel,
-  neverExpiresLabel,
-  topupAvailabilityLabel,
-  topupAvailabilityTooltip,
+  row,
+  planExpired,
 }: {
-  availableCredits: number;
-  category: BillingBucketCategory;
-  effectiveTo: string | null;
-  locale: string;
-  emptyValidityLabel: string;
-  neverExpiresLabel: string;
-  topupAvailabilityLabel: string;
-  topupAvailabilityTooltip: string;
+  row: BillingCreditBalance;
+  planExpired: boolean;
 }) {
-  if (category !== 'topup') {
-    if (availableCredits <= 0) {
-      return <>{emptyValidityLabel}</>;
-    }
-
-    if (effectiveTo) {
-      return <>{formatBillingCompactDateTime(effectiveTo, locale)}</>;
-    }
-
-    return <>{neverExpiresLabel}</>;
+  const { t, i18n } = useTranslation();
+  if (row.amount <= 0) {
+    return (
+      <>
+        {row.category === 'subscription' && planExpired
+          ? t('module.billing.sidebar.expired')
+          : t('module.billing.details.emptyValidityLabel')}
+      </>
+    );
   }
-
+  if (row.category !== 'topup') {
+    return (
+      <>
+        {row.effective_to
+          ? formatBillingCompactDateTime(row.effective_to, i18n.language)
+          : t('module.billing.ledger.neverExpires')}
+      </>
+    );
+  }
+  const topupAvailabilityLabel = t(
+    'module.billing.details.topupAvailabilityLabel',
+  );
+  if (row.status !== 'available') {
+    return <>{topupAvailabilityLabel}</>;
+  }
+  const topupAvailabilityTooltip = t(
+    'module.billing.details.topupAvailabilityTooltip',
+  );
   return (
     <div className='flex items-center justify-end gap-1.5'>
       <span>{topupAvailabilityLabel}</span>
@@ -221,23 +207,20 @@ export function BillingCreditDetailsPanel({
     isLoading: overviewLoading,
     mutate: refreshOverview,
   } = useBillingOverview();
+  const needsLegacyBuckets = !!overview && !overview.credit_balances;
   const {
     data: bucketList,
     error: bucketsError,
     isLoading: bucketsLoading,
     mutate: refreshWalletBuckets,
-  } = useBillingWalletBuckets();
-  const subscriptionPeriodEnd = parseBillingDateValue(
-    overview?.subscription?.current_period_end_at,
-  );
-  const hasActiveSubscription = Boolean(
-    overview?.subscription &&
-    !['canceled', 'expired', 'draft'].includes(overview.subscription.status) &&
-    (!subscriptionPeriodEnd || subscriptionPeriodEnd > new Date()),
-  );
+  } = useBillingWalletBuckets(needsLegacyBuckets);
+  const subscription = overview?.subscription;
+  const expired = isBillingPlanExpired(subscription);
+  const hasActiveSubscription =
+    isBillingSubscriptionActive(subscription) && !expired;
 
   React.useEffect(() => {
-    if (overviewLoading || !overview?.creator_bid) {
+    if (!needsLegacyBuckets || overviewLoading || !overview?.creator_bid) {
       return;
     }
 
@@ -249,28 +232,26 @@ export function BillingCreditDetailsPanel({
     overview?.subscription?.status,
     overview?.subscription?.current_period_end_at,
     overviewLoading,
+    needsLegacyBuckets,
     refreshWalletBuckets,
   ]);
 
-  const summaryRows = useMemo(
-    () => buildCategorySummary(bucketList?.items || [], hasActiveSubscription),
-    [bucketList?.items, hasActiveSubscription],
-  );
-
-  const totalCreditsLabel = formatBillingCreditBalance(
-    overview?.wallet.available_credits || 0,
-    i18n.language,
-  );
-  const emptyValidityLabel = t('module.billing.details.emptyValidityLabel');
-  const neverExpiresLabel = t('module.billing.ledger.neverExpires');
-  const topupAvailabilityLabel = t(
-    'module.billing.details.topupAvailabilityLabel',
-  );
-  const topupAvailabilityTooltip = t(
-    'module.billing.details.topupAvailabilityTooltip',
-  );
-  const loadError = overviewError || bucketsError;
-  const subscription = overview?.subscription;
+  const loading = overviewLoading || (needsLegacyBuckets && bucketsLoading);
+  const loadError = overviewError || (needsLegacyBuckets && bucketsError);
+  const summaryRows = useMemo(() => {
+    if (loadError || !overview) return [];
+    return buildSummaryRows(
+      overview.credit_balances ??
+        buildLegacyBalances(bucketList?.items ?? [], hasActiveSubscription),
+    );
+  }, [loadError, overview, bucketList?.items, hasActiveSubscription]);
+  const totalCreditsLabel =
+    overview?.wallet.available_credits == null
+      ? t('module.billing.sidebar.placeholderValue')
+      : formatBillingCreditBalance(
+          overview.wallet.available_credits,
+          i18n.language,
+        );
   const subscriptionPeriodEndLabel = formatBillingCompactDateTime(
     subscription?.current_period_end_at,
     i18n.language,
@@ -292,16 +273,42 @@ export function BillingCreditDetailsPanel({
     manageableSubscription?.status === 'paused',
   );
 
-  function reportRenewalEvent(
-    eventName: (typeof SUBSCRIPTION_RENEWAL_EVENTS)[keyof typeof SUBSCRIPTION_RENEWAL_EVENTS],
-    payload: Record<string, string>,
-  ) {
-    try {
-      Promise.resolve(trackEvent(eventName, payload)).catch(() => {});
-    } catch {
-      // Analytics is best effort and must not alter subscription management.
+  const reportBillingEvent = React.useCallback(
+    (
+      eventName:
+        | 'creator_credit_breakdown_view'
+        | (typeof SUBSCRIPTION_RENEWAL_EVENTS)[keyof typeof SUBSCRIPTION_RENEWAL_EVENTS],
+      payload: Record<string, string>,
+    ) => {
+      try {
+        void Promise.resolve(trackEvent(eventName, payload)).catch(() => {});
+      } catch {
+        // Keep both credit details and subscription actions usable offline.
+      }
+    },
+    [trackEvent],
+  );
+
+  const reportedBreakdown = React.useRef(false);
+  React.useEffect(() => {
+    if (
+      reportedBreakdown.current ||
+      loading ||
+      loadError ||
+      !overview?.creator_bid ||
+      !overview.credit_balances
+    ) {
+      return;
     }
-  }
+    reportedBreakdown.current = true;
+    reportBillingEvent('creator_credit_breakdown_view', {});
+  }, [
+    loading,
+    loadError,
+    overview?.creator_bid,
+    overview?.credit_balances,
+    reportBillingEvent,
+  ]);
 
   async function handleSubscriptionMutation() {
     if (!manageableSubscription || !pendingAction || isSubmitting) {
@@ -316,7 +323,7 @@ export function BillingCreditDetailsPanel({
     };
     setIsSubmitting(true);
     try {
-      reportRenewalEvent(SUBSCRIPTION_RENEWAL_EVENTS.attempt, analyticsPayload);
+      reportBillingEvent(SUBSCRIPTION_RENEWAL_EVENTS.attempt, analyticsPayload);
       const nextSubscription = (await (action === 'cancel'
         ? api.cancelBillingSubscription({
             subscription_bid: manageableSubscription.subscription_bid,
@@ -329,7 +336,7 @@ export function BillingCreditDetailsPanel({
           current ? { ...current, subscription: nextSubscription } : current,
         false,
       );
-      reportRenewalEvent(SUBSCRIPTION_RENEWAL_EVENTS.result, {
+      reportBillingEvent(SUBSCRIPTION_RENEWAL_EVENTS.result, {
         ...analyticsPayload,
         outcome: 'success',
       });
@@ -342,7 +349,7 @@ export function BillingCreditDetailsPanel({
       });
       setPendingAction(null);
     } catch {
-      reportRenewalEvent(SUBSCRIPTION_RENEWAL_EVENTS.result, {
+      reportBillingEvent(SUBSCRIPTION_RENEWAL_EVENTS.result, {
         ...analyticsPayload,
         outcome: 'failed',
       });
@@ -386,7 +393,9 @@ export function BillingCreditDetailsPanel({
             onClick={onUpgrade}
             type='button'
           >
-            {t('module.billing.details.actions.upgradeNow')}
+            {expired
+              ? t('module.billing.sidebar.renewCta')
+              : t('module.billing.details.actions.upgradeNow')}
           </Button>
         </CardHeader>
 
@@ -398,19 +407,19 @@ export function BillingCreditDetailsPanel({
           ) : null}
 
           <div className='mt-0'>
-            <div className='grid grid-cols-[1.4fr_0.7fr_0.9fr] border-b border-[var(--base-border,#E5E5E5)]'>
-              <div className='flex h-[var(--height-h-10,40px)] min-w-[85px] items-center gap-2 px-[var(--spacing-2,8px)] text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-muted-foreground,#737373)]'>
+            <div className={BALANCE_ROW_CLASS}>
+              <div className='flex min-h-[var(--height-h-10,40px)] items-center gap-2 px-[var(--spacing-2,8px)] text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-muted-foreground,#737373)]'>
                 <span>{t('module.billing.details.table.creditType')}</span>
               </div>
-              <div className='flex h-[var(--height-h-10,40px)] min-w-[85px] items-center justify-end px-[var(--spacing-2,8px)] text-right text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-muted-foreground,#737373)]'>
+              <div className='flex min-h-[var(--height-h-10,40px)] items-center justify-end px-[var(--spacing-2,8px)] text-right text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-muted-foreground,#737373)]'>
                 {t('module.billing.details.table.balance')}
               </div>
-              <div className='flex h-[var(--height-h-10,40px)] min-w-[85px] items-center justify-end px-[var(--spacing-2,8px)] text-right text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-muted-foreground,#737373)]'>
+              <div className='flex min-h-[var(--height-h-10,40px)] items-center justify-end px-[var(--spacing-2,8px)] text-right text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-muted-foreground,#737373)]'>
                 {t('module.billing.details.table.validUntil')}
               </div>
             </div>
 
-            {bucketsLoading ? (
+            {loading ? (
               <div className='space-y-4 px-2 py-4'>
                 <Skeleton className='h-12 rounded-2xl' />
                 <Skeleton className='h-12 rounded-2xl' />
@@ -420,32 +429,35 @@ export function BillingCreditDetailsPanel({
               <div>
                 {summaryRows.map(row => (
                   <div
-                    key={`${row.category}:${row.effectiveTo || 'never-expires'}`}
-                    className='grid grid-cols-[1.4fr_0.7fr_0.9fr] border-b border-[var(--base-border,#E5E5E5)] last:border-b-0'
+                    key={`${row.category}:${row.status}:${row.effective_to}`}
+                    className={`${BALANCE_ROW_CLASS} last:border-b-0`}
                   >
-                    <div className='px-[var(--spacing-2,8px)] py-4 text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)]'>
+                    <div className='flex flex-wrap items-center gap-x-1.5 gap-y-1 px-[var(--spacing-2,8px)] py-4 text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)]'>
                       {resolveBillingBucketCategoryLabel(t, row.category)}
-                    </div>
-                    <div className='px-[var(--spacing-2,8px)] py-4 text-right text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)]'>
-                      {formatBillingCreditDetail(
-                        row.availableCredits,
-                        i18n.language,
+                      {row.status !== 'available' && (
+                        <span className='inline-block rounded bg-slate-200 px-1.5 py-0.5 text-xs font-medium text-slate-700'>
+                          {row.status === 'frozen'
+                            ? t('module.billing.details.frozenPack')
+                            : t('module.billing.details.unavailablePack')}
+                        </span>
                       )}
                     </div>
                     <div className='px-[var(--spacing-2,8px)] py-4 text-right text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)]'>
+                      {formatBillingCreditBalance(row.amount, i18n.language)}
+                    </div>
+                    <div className='px-[var(--spacing-2,8px)] py-4 text-right text-[length:var(--text-sm-font-size,14px)] font-[var(--font-weight-medium,500)] leading-[var(--text-sm-line-height,20px)] text-[var(--base-foreground,#0A0A0A)]'>
                       <CategoryValidityCell
-                        availableCredits={row.availableCredits}
-                        emptyValidityLabel={emptyValidityLabel}
-                        category={row.category}
-                        effectiveTo={row.effectiveTo}
-                        locale={i18n.language}
-                        neverExpiresLabel={neverExpiresLabel}
-                        topupAvailabilityLabel={topupAvailabilityLabel}
-                        topupAvailabilityTooltip={topupAvailabilityTooltip}
+                        row={row}
+                        planExpired={expired}
                       />
                     </div>
                   </div>
                 ))}
+                {summaryRows.some(row => row.status === 'frozen') && (
+                  <p className='px-2 py-3 text-sm leading-5 text-slate-600'>
+                    {t('module.billing.details.topupAvailabilityTooltip')}
+                  </p>
+                )}
                 {manageableSubscription ? (
                   <div
                     className='flex flex-col gap-4 border-t border-[var(--base-border,#E5E5E5)] px-2 py-4 md:flex-row md:items-center md:justify-between'

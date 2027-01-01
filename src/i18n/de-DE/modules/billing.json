@@ -647,6 +647,7 @@
       "upgradeNow": "Jetzt upgraden"
     },
     "emptyValidityLabel": "--",
+    "frozenPack": "Eingefroren",
     "subscription": {
       "accessUntil": "Zugang bis",
       "autoRenew": "Auto-Erneuerung",
@@ -672,10 +673,11 @@
       "creditType": "Art",
       "validUntil": "Gültig bis"
     },
-    "topupAvailabilityLabel": "Kein Ablauf",
-    "topupAvailabilityTooltip": "Für die Verwendung von Creditpaketen ist ein aktives Abonnement erforderlich.",
-    "totalCreditsDescription": "Zuerst werden die Credits des Tarifs verwendet, danach die Credits aus Credit-Paketen.",
+    "topupAvailabilityLabel": "Unbefristet",
+    "topupAvailabilityTooltip": "Creditpakete verfallen nie. Sie können sie mit einem aktiven Tarif nutzen.",
+    "totalCreditsDescription": "Tarif-Credits und geschenkte Credits werden in der Reihenfolge ihres Ablaufdatums verbraucht. Creditpakete folgen zuletzt.",
     "totalCreditsLabel": "Verfügbare Credits",
+    "unavailablePack": "Nicht verfügbar",
     "usageTable": {
       "columns": {
         "scene": "Verbrauchsart"
@@ -763,6 +765,7 @@
   "ledger": {
     "bucketDescription": "Sehen Sie die Credit-Kontingente nach Herkunft, das Restguthaben und die Reihenfolge der Abbuchung.",
     "category": {
+      "gift": "Geschenkte Credits",
       "subscription": "Credits aus dem Tarif",
       "topup": "Creditpaket"
     },
@@ -779,7 +782,7 @@
       "release": "Freigegeben"
     },
     "loadError": "Die Daten der Credit-Guthabenposten konnten nicht geladen werden. Aktualisieren Sie die Seite und versuchen Sie es erneut.",
-    "neverExpires": "Gültigkeit wie bei den Tarif-Credits",
+    "neverExpires": "Unbefristet",
     "pagination": {
       "page": "Seite {page} / {pageCount} · {total} Einträge"
     },
@@ -1068,16 +1071,19 @@
     "dailyBalanceTitle": "Credit-Guthaben aus dem Tagestarif",
     "dailyTitle": "Tagesplan",
     "description": "Sehen Sie Ihren Mitgliedschaftsstatus, Ihr Creditguthaben und anstehende Abrechnungen.",
-    "expired": "Abgelaufen",
-    "expiresInDays": "Läuft in {days} Tagen ab",
+    "expired": "Tarif abgelaufen",
+    "expiresInDays": "Tarif endet in {days, plural, one {# Tag} other {# Tagen}}",
+    "frozenPack": "Paket eingefroren",
     "monthlyBalanceTitle": "Credit-Guthaben aus dem Monatstarif",
     "monthlyTitle": "Monatlicher Plan",
-    "nonMemberBalanceTitle": "Credit-Guthaben",
+    "nonMemberBalanceTitle": "Verfügbar",
     "nonMemberTitle": "Keine Mitgliedschaft",
     "placeholderValue": "--",
+    "renewCta": "Verlängern",
     "subscriptionPending": "Demnächst verfügbar",
     "subscriptionStatusLabel": "Abonnementstatus",
     "summaryTitle": "Credits",
+    "unavailablePack": "Paket nicht verfügbar",
     "upgradeCta": "Tarif upgraden",
     "usageCta": "Details anzeigen",
     "yearlyBalanceTitle": "Credit-Guthaben aus dem Jahrestarif",

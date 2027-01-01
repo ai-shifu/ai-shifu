@@ -87,9 +87,12 @@ jest.mock('@/hooks/use-billing-data', () => ({
 const mockUseBillingOverview = useBillingOverview as jest.Mock;
 const mockUseBillingWalletBuckets = useBillingWalletBuckets as jest.Mock;
 
-function expectSubscriptionRows(expected: [string, string][]) {
+function expectCreditRows(
+  category: 'subscription' | 'gift',
+  expected: [string, string][],
+) {
   const labels = screen.getAllByText(
-    'module.billing.ledger.category.subscription',
+    `module.billing.ledger.category.${category}`,
   );
   expect(labels).toHaveLength(expected.length);
   expected.forEach(([balance, expiry], index) => {
@@ -447,7 +450,98 @@ describe('BillingCreditDetailsPanel', () => {
     jest.useRealTimers();
   });
 
-  test('shows each subscription credit balance with its own expiry', async () => {
+  test('uses a single overview for available gifts and frozen packs, even if legacy data is cached', () => {
+    const overview = mockUseBillingOverview().data;
+    const data = {
+      ...overview,
+      wallet: { ...overview.wallet, available_credits: 0.25 },
+      subscription: { ...overview.subscription, status: 'expired' },
+      credit_balances: [
+        {
+          category: 'gift',
+          amount: 0.25,
+          effective_to: '2026-04-20T14:07:33Z',
+          status: 'available',
+        },
+        {
+          category: 'topup',
+          amount: 42.75,
+          effective_to: null,
+          status: 'frozen',
+        },
+      ],
+    };
+    mockUseBillingOverview.mockReturnValue({ data });
+    const { rerender } = render(<BillingCreditDetailsPanel />);
+    expect(screen.getAllByText('0.25')).toHaveLength(2);
+    expect(
+      screen.getByText('module.billing.ledger.category.gift'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('2026-04-20 22:07')).toBeInTheDocument();
+    expect(screen.getByText('42.75')).toBeInTheDocument();
+    expectCreditRows('subscription', [
+      ['0.00', 'module.billing.sidebar.expired'],
+    ]);
+    expect(
+      screen.getByText('module.billing.details.frozenPack'),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('module.billing.details.topupAvailabilityTooltip'),
+    ).toBeVisible();
+    expect(
+      screen.queryByTestId('billing-topup-validity-tooltip-trigger'),
+    ).toBeNull();
+    expect(screen.queryByText('1,000.00')).toBeNull();
+    expect(
+      screen.getByRole('button', { name: 'module.billing.sidebar.renewCta' }),
+    ).toBeInTheDocument();
+    expect(mockUseBillingWalletBuckets).toHaveBeenCalledWith(false);
+    rerender(<BillingCreditDetailsPanel />);
+    expect(mockTrackEvent.mock.calls).toEqual([
+      ['creator_credit_breakdown_view', {}],
+    ]);
+  });
+
+  test.each(['throw', 'reject'])(
+    'reports only a loaded breakdown and survives a tracking %s',
+    async mode => {
+      const overview = mockUseBillingOverview().data;
+      const data = {
+        ...overview,
+        wallet: { ...overview.wallet, available_credits: 0 },
+        credit_balances: [],
+      };
+      const { rerender } = render(<BillingCreditDetailsPanel />);
+      mockUseBillingOverview.mockReturnValue({ data, isLoading: true });
+      rerender(<BillingCreditDetailsPanel />);
+      mockUseBillingOverview.mockReturnValue({
+        data,
+        error: new Error('failed'),
+      });
+      rerender(<BillingCreditDetailsPanel />);
+      mockUseBillingOverview.mockReturnValue({
+        data: { ...data, creator_bid: '' },
+      });
+      rerender(<BillingCreditDetailsPanel />);
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+      mockTrackEvent.mockImplementationOnce(() => {
+        if (mode === 'throw') throw new Error('offline');
+        return Promise.reject(new Error('offline'));
+      });
+      mockUseBillingOverview.mockReturnValue({ data });
+      rerender(<BillingCreditDetailsPanel />);
+      await Promise.resolve();
+      expect(
+        screen.queryByText('module.billing.ledger.category.gift'),
+      ).toBeNull();
+      expect(screen.getAllByText('0.00')).toHaveLength(3);
+      expect(mockTrackEvent.mock.calls).toEqual([
+        ['creator_credit_breakdown_view', {}],
+      ]);
+    },
+  );
+
+  test('shows plan and gift balances separately on legacy servers', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
     const onUpgrade = jest.fn();
     render(<BillingCreditDetailsPanel onUpgrade={onUpgrade} />);
@@ -461,11 +555,9 @@ describe('BillingCreditDetailsPanel', () => {
     expect(
       screen.getByText('module.billing.details.totalCreditsLabel'),
     ).toBeInTheDocument();
-    expect(screen.getByText('1,110')).toBeInTheDocument();
-    expectSubscriptionRows([
-      ['10.00', '2026-08-13 07:59'],
-      ['90.00', '2026-10-13 07:59'],
-    ]);
+    expect(screen.getByText('1,110.70')).toBeInTheDocument();
+    expectCreditRows('gift', [['10.00', '2026-08-13 07:59']]);
+    expectCreditRows('subscription', [['90.00', '2026-10-13 07:59']]);
     expect(
       screen.getByText('module.billing.ledger.category.topup'),
     ).toBeInTheDocument();
@@ -497,6 +589,12 @@ describe('BillingCreditDetailsPanel', () => {
             available_credits: 5.25,
           },
           { ...manual, effective_to: '2027-01-02T14:07:33Z' },
+          {
+            ...manual,
+            wallet_bucket_bid: 'matching-gift',
+            effective_to: '2026-10-12T23:59:00Z',
+            available_credits: 2,
+          },
           plan,
           {
             ...manual,
@@ -511,8 +609,9 @@ describe('BillingCreditDetailsPanel', () => {
 
     render(<BillingCreditDetailsPanel />);
 
-    expectSubscriptionRows([
-      ['94.75', '2026-10-13 07:59'],
+    expectCreditRows('subscription', [['90.00', '2026-10-13 07:59']]);
+    expectCreditRows('gift', [
+      ['6.75', '2026-10-13 07:59'],
       ['10.00', '2027-01-02 22:07'],
       ['5.25', 'module.billing.ledger.neverExpires'],
     ]);
@@ -524,7 +623,7 @@ describe('BillingCreditDetailsPanel', () => {
     render(<BillingCreditDetailsPanel />);
 
     expect(screen.getByText(/1\s110/)).toBeInTheDocument();
-    expect(screen.queryByText('1,110')).not.toBeInTheDocument();
+    expect(screen.queryByText('1,110.70')).not.toBeInTheDocument();
   });
 
   test('summarizes topup buckets as no-expiration credits across eligibility windows', () => {
@@ -796,7 +895,7 @@ describe('BillingCreditDetailsPanel', () => {
     });
 
     render(<BillingCreditDetailsPanel />);
-    expectSubscriptionRows([
+    expectCreditRows('gift', [
       ['20.00', '2026-05-06 15:59'],
       ['100.00', '2026-05-23 18:00'],
     ]);
@@ -872,7 +971,7 @@ describe('BillingCreditDetailsPanel', () => {
 
     render(<BillingCreditDetailsPanel />);
 
-    expectSubscriptionRows([['35.00', '2026-05-06 15:59']]);
+    expectCreditRows('gift', [['35.00', '2026-05-06 15:59']]);
   });
 
   test('excludes future subscription buckets but keeps credit packs independent of expiry windows', () => {
@@ -972,7 +1071,10 @@ describe('BillingCreditDetailsPanel', () => {
     const topupLabel = screen.getByText('module.billing.ledger.category.topup');
     const topupRow = topupLabel.closest('.grid');
 
-    expect(screen.getByText('245')).toBeInTheDocument();
+    expect(screen.getAllByText('245.81')).toHaveLength(2);
+    expect(
+      screen.getByText('module.billing.details.unavailablePack'),
+    ).toBeInTheDocument();
     expect(subscriptionRow).not.toBeNull();
     expect(
       within(subscriptionRow as HTMLElement).getByText('245.81'),
@@ -1054,15 +1156,14 @@ describe('BillingCreditDetailsPanel', () => {
 
     render(<BillingCreditDetailsPanel />);
 
-    const subscriptionLabel = screen.getByText(
-      'module.billing.ledger.category.subscription',
-    );
+    const giftLabel = screen.getByText('module.billing.ledger.category.gift');
     const topupLabel = screen.getByText('module.billing.ledger.category.topup');
+    expect(
+      screen.getByText('module.billing.details.frozenPack'),
+    ).toBeInTheDocument();
 
     expect(
-      within(subscriptionLabel.closest('.grid') as HTMLElement).getByText(
-        '15.00',
-      ),
+      within(giftLabel.closest('.grid') as HTMLElement).getByText('15.00'),
     ).toBeInTheDocument();
     expect(
       within(topupLabel.closest('.grid') as HTMLElement).getByText('1,000.00'),
