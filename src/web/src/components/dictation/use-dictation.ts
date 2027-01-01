@@ -25,17 +25,16 @@ const MIN_PCM_BYTES = PCM_BYTES_PER_SECOND / 4;
 const MAX_PCM_BYTES = MAX_CAPTURE_SECONDS * PCM_BYTES_PER_SECOND;
 const UPLOAD_TIMEOUT_MS = 45000;
 
-const NO_SPACE_SCRIPT =
-  /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+const STARTS_WITH_UNSPACED_SCRIPT =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
 
 function joinWords(left: string, right: string) {
   const boundary = left.match(/(\P{M})\p{M}*$/u)?.[1] ?? '';
-  const next = right[0] ?? '';
   const gap =
     /[\p{L}\p{N}.,?!]/u.test(boundary) &&
     /^[\p{L}\p{N}]/u.test(right) &&
-    !NO_SPACE_SCRIPT.test(boundary) &&
-    !NO_SPACE_SCRIPT.test(next);
+    !STARTS_WITH_UNSPACED_SCRIPT.test(boundary) &&
+    !STARTS_WITH_UNSPACED_SCRIPT.test(right);
   return left + (gap ? ' ' : '') + right;
 }
 

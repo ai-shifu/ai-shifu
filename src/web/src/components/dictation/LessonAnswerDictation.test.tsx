@@ -324,6 +324,8 @@ it.each([
   ['שלום', 'עולם', 'שלום עולם'],
   ['hello', 'world', 'hello world'],
   ['你好', '世界', '你好世界'],
+  ['A', '吉野家', 'A吉野家'],
+  ['A', '𠮷野家', 'A𠮷野家'],
   ['こんにちは', '世界', 'こんにちは世界'],
   ['สวัสดี', 'ครับ', 'สวัสดีครับ'],
 ])('joins dictated %s with %s as %s', async (draft, transcript, expected) => {
