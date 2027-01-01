@@ -46,30 +46,43 @@ def normalize_origin(value: object) -> str:
         return ""
 
 
-def _request_transport_origin(*, dictation: bool) -> str:
-    if dictation and not is_trusted_proxy_request():
-        return normalize_origin(request.host_url)
+def _request_transport_origin() -> str:
     forwarded_proto = (
         str(request.headers.get("X-Forwarded-Proto") or request.scheme or "")
         .split(",", 1)[0]
         .strip()
     )
-    host = request.host
-    if dictation:
-        # nginx forwards the validated hostname and public port separately.
-        port = request.headers.get("X-Forwarded-Port", "")
-        if port and not (
-            len(port) <= 5
-            and port.isascii()
-            and port.isdigit()
-            and 0 < int(port) <= 65535
-        ):
-            return ""
-        default_port = "443" if forwarded_proto == "https" else "80"
-        has_port = ":" in host and not host.endswith("]")
-        if port and port != default_port and not has_port:
-            host = f"{host}:{port}"
-    return normalize_origin(f"{forwarded_proto}://{host}")
+    return normalize_origin(f"{forwarded_proto}://{request.host}")
+
+
+def _matches_upload_origin(origin: str) -> bool:
+    site = request.headers.get("Sec-Fetch-Site")
+    if site is not None and site != "same-origin":
+        return False
+    if not is_trusted_proxy_request():
+        return origin == normalize_origin(request.host_url)
+
+    # The ordinary API proxy forwards its own port. Only the browser can
+    # confirm same-origin on a mapped port when Host has lost that port.
+    transport = _request_transport_origin()
+    if site is None:
+        # With no browser metadata, a cookie alone cannot prove the port.
+        # Keep the exact HOST_URL fallback for those deployments.
+        cookie = request.cookies.get("token")
+        return origin == transport and (
+            not cookie or request.headers.get("Token") == cookie
+        )
+    public = urlsplit(origin)
+    target = urlsplit(transport)
+    try:
+        return (
+            public.scheme == target.scheme
+            and public.hostname == target.hostname
+            and public.port != 0
+            and target.port in (None, public.port)
+        )
+    except ValueError:
+        return False
 
 
 def require_allowed_origin(app: Flask, *, allow_oauth_origins: bool = True) -> str:
@@ -77,11 +90,12 @@ def require_allowed_origin(app: Flask, *, allow_oauth_origins: bool = True) -> s
     origin = normalize_origin(request.headers.get("Origin"))
     if not origin:
         raise_param_error("origin")
-    if origin == _request_transport_origin(dictation=not allow_oauth_origins):
-        return origin
-    if allow_oauth_origins and is_allowed_oauth_origin(app, origin):
-        return origin
-    if not allow_oauth_origins and origin == normalize_origin(
+    if allow_oauth_origins:
+        if origin == _request_transport_origin() or is_allowed_oauth_origin(
+            app, origin
+        ):
+            return origin
+    elif _matches_upload_origin(origin) or origin == normalize_origin(
         get_config("HOST_URL", "")
     ):
         return origin

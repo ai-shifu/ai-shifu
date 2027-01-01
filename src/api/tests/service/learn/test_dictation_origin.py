@@ -1,52 +1,60 @@
-"""Keep the exact public port when a trusted proxy normalizes the hostname."""
+"""Verify transcription through the standard learner API proxy and direct API."""
 
 import pytest
 from flask import Flask
 from flaskr.service.common.models import AppError
+from flaskr.service.config import config_overrides
 from flaskr.service.learn import lesson_request
 
 
 @pytest.mark.parametrize(
-    ("trusted", "host", "port", "origin", "allowed"),
+    ("trusted", "host", "origin", "site", "allowed"),
     [
-        (True, "learn.example.com", "8443", "https://learn.example.com:8443", True),
-        (True, "learn.example.com", "8443", "https://learn.example.com", False),
-        (True, "learn.example.com", "8443", "https://learn.example.com:8080", False),
-        (True, "learn.example.com", "8443", "https://other.example.com:8443", False),
-        (True, "learn.example.com", "443", "https://learn.example.com", True),
-        (True, "learn.example.com", "", "https://learn.example.com", True),
-        (True, "learn.example.com", "99999", "https://learn.example.com", False),
-        (True, "[::1]", "8443", "https://[::1]:8443", True),
-        (False, "learn.example.com", "8443", "https://learn.example.com:8443", False),
-        (
-            False,
-            "learn.example.com:8080",
-            "8443",
-            "http://learn.example.com:8080",
-            True,
-        ),
+        (True, "learn.example", "https://learn.example", "same-origin", True),
+        (True, "learn.example", "https://learn.example:8443", "same-origin", True),
+        (True, "[::1]", "https://[::1]:8443", "same-origin", True),
+        (True, "learn.example", "https://learn.example:8080", "same-site", False),
+        (True, "learn.example", "https://learn.example", "same-site", False),
+        (True, "learn.example", "https://learn.example:8443", "cross-site", False),
+        (True, "learn.example", "https://other.example:8443", "same-origin", False),
+        (True, "learn.example", "http://learn.example:8443", "same-origin", False),
+        (True, "learn.example", "https://learn.example:99999", "same-origin", False),
+        (True, "learn.example", "null", "same-origin", False),
+        (True, "learn.example", "", "same-origin", False),
+        (True, "learn.example", "https://learn.example", None, True),
+        (True, "learn.example", "https://learn.example:8080", None, False),
+        (True, "learn.example", "https://school.example:8443", "cross-site", True),
+        (True, "learn.example", "https://school.example:8080", "cross-site", False),
+        (False, "api.example:5800", "http://api.example:5800", None, True),
+        (False, "api.example:5800", "https://api.example:5800", None, False),
+        (False, "api.example:5800", "http://api.example:8443", "same-origin", False),
+        (False, "api.example:5800", "https://school.example:8443", None, True),
     ],
 )
 def test_dictation_public_origin(
-    monkeypatch: pytest.MonkeyPatch,
     trusted: bool,
     host: str,
-    port: str,
     origin: str,
+    site: str | None,
     allowed: bool,
 ) -> None:
     app = Flask(__name__)
     app.config.update(ENV="production", TRUSTED_PROXY_CIDRS="127.0.0.1/32")
-    monkeypatch.setattr(lesson_request, "get_config", lambda *_: "")
-    with app.test_request_context(
-        base_url=f"http://{host}",
-        headers={
-            "Origin": origin,
-            "X-Forwarded-Proto": "https",
-            "X-Forwarded-Host": "other.example.com",
-            "X-Forwarded-Port": port,
-        },
-        environ_base={"REMOTE_ADDR": "127.0.0.1" if trusted else "192.0.2.1"},
+    headers = {
+        "Origin": origin,
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Host": "other.example",
+        "X-Forwarded-Port": "8080",
+    }
+    if site is not None:
+        headers["Sec-Fetch-Site"] = site
+    with (
+        config_overrides({"HOST_URL": "https://school.example:8443"}),
+        app.test_request_context(
+            base_url=f"http://{host}",
+            headers=headers,
+            environ_base={"REMOTE_ADDR": "127.0.0.1" if trusted else "192.0.2.1"},
+        ),
     ):
         if allowed:
             assert (

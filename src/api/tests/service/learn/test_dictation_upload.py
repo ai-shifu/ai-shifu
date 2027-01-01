@@ -33,6 +33,7 @@ from flaskr.service.billing.daily_aggregates import aggregate_daily_usage_metric
 from flaskr.service.billing.read_models import build_billing_ledger_page
 from flaskr.service.billing.settlement import settle_bill_usage
 from flaskr.service.common.models import ERROR_CODE, AppError
+from flaskr.service.config import config_overrides
 from flaskr.service.dashboard.funcs import build_dashboard_course_detail
 from flaskr.service.learn import dictation
 from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
@@ -1051,6 +1052,80 @@ def multipart_streams(lesson: Lesson, monkeypatch: pytest.MonkeyPatch) -> list:
     return streams
 
 
+def test_oversized_recording_is_rejected_by_the_api_before_multipart_parsing(
+    lesson: Lesson,
+    multipart_streams: list,
+) -> None:
+    # 120 seconds of mono PCM16 at 16 kHz plus the multipart allowance.
+    response = lesson.upload(b"x" * (120 * 16_000 * 2 + 64 * 1024 + 1))
+    assert response.status_code == 200
+    assert response.get_json()["code"] == 413
+    assert response.headers["Cache-Control"] == "no-store"
+    assert not multipart_streams
+    lesson.redis.eval.assert_not_called()
+    lesson.provider.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("site", "origin", "configured", "token_header", "allowed"),
+    [
+        ("same-origin", f"{ORIGIN}:8443", "", None, True),
+        ("same-site", f"{ORIGIN}:8080", "", None, False),
+        ("cross-site", "https://unrelated.example", "", None, False),
+        (None, ORIGIN, "", None, False),
+        (None, ORIGIN, "", "current", True),
+        (None, ORIGIN, "", "stale", False),
+        (None, ORIGIN, f"{ORIGIN}:8443", None, False),
+        (None, f"{ORIGIN}:8443", f"{ORIGIN}:8443", None, True),
+    ],
+)
+def test_cookie_upload_through_the_standard_api_proxy(
+    lesson: Lesson,
+    monkeypatch: pytest.MonkeyPatch,
+    site: str | None,
+    origin: str,
+    configured: str,
+    token_header: str | None,
+    allowed: bool,
+) -> None:
+    monkeypatch.setitem(lesson.app.config, "ENV", "production")
+    monkeypatch.setitem(lesson.app.config, "TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
+    client = lesson.app.test_client()
+    client.set_cookie("token", lesson.token, domain="learn.example.com")
+    headers = {
+        "Origin": origin,
+        "X-Forwarded-Proto": "https",
+        "X-Forwarded-Port": "8080",
+    }
+    if token_header:
+        headers["Token"] = lesson.token if token_header == "current" else token_header
+    if site:
+        headers["Sec-Fetch-Site"] = site
+    with config_overrides({"HOST_URL": configured}):
+        response = client.post(
+            f"/api/learn/shifu/{lesson.course}/follow-up/{lesson.outline}/transcription",
+            base_url="http://learn.example.com",
+            headers=headers,
+            data={
+                "anchor_element_bid": lesson.anchor,
+                "preview_mode": "true",
+                "input_kind": "interaction",
+                "file": (BytesIO(PCM), "clip.pcm", "audio/pcm"),
+            },
+        )
+    assert response.headers["Cache-Control"] == "no-store"
+    if allowed:
+        assert response.get_json().get("data") == {"text": "Editable text."}
+        lesson.redis.eval.assert_called_once()
+        lesson.provider.assert_called_once()
+        _usage_rows(lesson, 1)
+    else:
+        assert response.get_json()["code"] == ERROR_CODE["server.common.paramsError"]
+        lesson.redis.eval.assert_not_called()
+        lesson.provider.assert_not_called()
+        _usage_rows(lesson, 0)
+
+
 @pytest.mark.parametrize("terminal", ["success", "adapter_failure", "input_failure"])
 def test_multipart_spool_is_closed_and_bodies_stay_private(
     lesson: Lesson,
@@ -1150,6 +1225,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
         url = f"{origin}/api/learn/shifu/{lesson.course}/follow-up/{lesson.outline}/transcription"
         headers = {
             "Origin": origin,
+            "Sec-Fetch-Site": "same-origin",
             "Token": lesson.token,
             "Forwarded": "host=unrelated.example",
             "X-Forwarded-Host": "unrelated.example",
@@ -1188,7 +1264,8 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
                 data=fields,
                 files={"file": ("clip.pcm", PCM * 490, "audio/pcm")},
             )
-            assert response.status_code == 413
+            assert response.status_code == 200
+            assert response.json()["code"] == 413
             assert response.headers["Cache-Control"] == "no-store"
             assert lesson.provider.call_count == 2
             assert lesson.redis.eval.call_count == 2

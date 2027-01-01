@@ -58,6 +58,11 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 
 ## Decision Log
 
+- 2027-01-01 UTC. Route transcription through the same API proxy as image
+  uploads. Keep login, body limits, private responses and access checks in
+  the API. The proxy reports its internal port. Use browser same-origin
+  metadata for mapped ports or the configured learner origin.
+
 - 2026-12-31 UTC. Site dictation supersedes the prototype catalog, slot
   settings and fallback instructions below. Retain the activation switch.
 
@@ -102,8 +107,9 @@ environment template. DashScope and a synthetic raw-audio adapter passed
 the provider and catalog suite, including configuration-only rebinding.
 Authenticated upload tests verify pinned content, preview permissions and
 provider dispatch. Disposable Redis races exercise the two allowances.
-Both shipped nginx configurations forward a maximum-length multipart
-recording, reject oversized bodies and clean up client uploads. No live
+Both standard nginx configurations forward a maximum-length multipart
+recording and clean up client uploads. The API rejects oversized bodies
+before parsing files and returns error code `413` in its usual response. No live
 transcription requests were made. Chromium exercised keyboard capture,
 selection insertion, attachment-safe editing, duplicate activation, silent
 recordings, cancellation during upload, course and lesson availability, localized

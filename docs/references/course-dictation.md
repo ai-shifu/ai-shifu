@@ -48,6 +48,16 @@ unavailable. Recordings never fall back to another host.
 
 ## Data and usage
 
+Uploads use the standard authenticated `/api/` route. The API limits the
+multipart body to 3,905,536 bytes and marks responses `no-store`. A proxy may
+buffer a larger request before the API rejects it. No dedicated proxy route
+is needed.
+
+The browser normally confirms same-origin uploads even on mapped ports.
+For a separate learner site, or if a proxy strips browser fetch metadata
+and the public port, set `HOST_URL` to the exact learner origin including
+any non-default port.
+
 The browser records up to 120 seconds. The server sends a mono 16 kHz WAV.
 The provider's retention terms apply. Stopping inserts editable text.
 Only the ordinary submission action adds an answer or follow-up to history.
