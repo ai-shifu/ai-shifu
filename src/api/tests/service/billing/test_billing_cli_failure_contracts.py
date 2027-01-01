@@ -17,7 +17,9 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
     BILLING_RENEWAL_EVENT_STATUS_PENDING,
     BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
+    BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
     BILLING_RENEWAL_EVENT_TYPE_EXPIRE,
+    BILLING_RENEWAL_EVENT_TYPE_RENEWAL,
     BILLING_SUBSCRIPTION_STATUS_CANCELED,
     BILLING_TRIAL_PRODUCT_BID,
 )
@@ -577,15 +579,26 @@ def test_grant_plan_preserves_one_trial_expiry(
         BILLING_TRIAL_PRODUCT_BID if deferred else target_bid
     )
     assert subscription.current_period_end_at == expected_end
-    expiry = BillingRenewalEvent.query.filter(
+    live_events = BillingRenewalEvent.query.filter(
         BillingRenewalEvent.status.in_(
             (
                 BILLING_RENEWAL_EVENT_STATUS_PENDING,
                 BILLING_RENEWAL_EVENT_STATUS_PROCESSING,
             )
         )
-    ).one()
-    assert expiry.event_type == BILLING_RENEWAL_EVENT_TYPE_EXPIRE
+    ).all()
+    # A queued gift keeps the trial expiry and adds one switch at that
+    # boundary. An immediate gift only has the expiry of the new plan.
+    expected_events = [BILLING_RENEWAL_EVENT_TYPE_EXPIRE]
+    if deferred:
+        expected_events.append(BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE)
+    assert sorted(event.event_type for event in live_events) == sorted(expected_events)
+    assert all(event.scheduled_at == expected_end for event in live_events)
+    expiry = next(
+        event
+        for event in live_events
+        if event.event_type == BILLING_RENEWAL_EVENT_TYPE_EXPIRE
+    )
     assert expiry.scheduled_at == expected_end
     if expected_end == trial_end:
         assert expiry.renewal_event_bid == original_bid
@@ -595,7 +608,7 @@ def test_grant_plan_preserves_one_trial_expiry(
     else:
         assert expiry.status == BILLING_RENEWAL_EVENT_STATUS_PENDING
         assert expiry.processed_at is None
-        assert expiry.payload_json["manual_grant"] is True
+        assert expiry.payload_json.get("manual_grant", False) is (not deferred)
         assert expiry.payload_json["product_bid"] == subscription.product_bid
     assert BillingOrder.query.count() == 2
     wallet = CreditWallet.query.one()
@@ -662,6 +675,42 @@ def test_grant_plan_after_current_waits_behind_the_running_plan(
     ).one()
     assert grant.metadata_json["bucket_credit_state"] == "reserved"
     assert grant.consumable_from == period_end
+
+
+def test_grant_after_current_preserves_the_running_renewal_and_plan_switch(
+    billing_cli_db_app: Flask,
+) -> None:
+    subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
+    subscription.billing_provider = "alipay"
+    products[1].auto_renew_enabled = 1
+    boundary = subscription.current_period_end_at
+    sync_subscription_lifecycle_events(billing_cli_db_app, subscription)
+    db.session.commit()
+    reminder = BillingRenewalEvent.query.filter_by(
+        event_type=BILLING_RENEWAL_EVENT_TYPE_RENEWAL
+    ).one()
+    reminder_bid = reminder.renewal_event_bid
+
+    result = _grant_plan(
+        billing_cli_db_app, products[0].product_code, "--after-current"
+    )
+    assert result.exit_code == 0, result.output
+    db.session.expire_all()
+    events = {
+        event.event_type: event
+        for event in BillingRenewalEvent.query.filter_by(
+            subscription_bid=subscription.subscription_bid,
+            status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
+        )
+    }
+    assert BILLING_RENEWAL_EVENT_TYPE_RENEWAL in events
+    assert events[BILLING_RENEWAL_EVENT_TYPE_RENEWAL].renewal_event_bid == reminder_bid
+    assert (
+        events[BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE].scheduled_at == boundary
+    )
+    expiry = events[BILLING_RENEWAL_EVENT_TYPE_EXPIRE]
+    assert expiry.scheduled_at == boundary
+    assert not expiry.payload_json.get("manual_grant")
 
 
 def test_a_waiting_plan_granted_from_the_command_line_is_voided_at_cancellation(

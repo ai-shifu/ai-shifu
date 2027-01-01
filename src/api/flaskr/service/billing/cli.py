@@ -2450,7 +2450,10 @@ def grant_billing_plan_by_identify(
                 previous_status=None,
             )
         )
-        _enforce_manual_subscription_expire_event(subscription)
+        # A queued gift has not taken over the running plan. Its switch
+        # and the running plan's events were scheduled together at grant.
+        if not placement.is_stacked:
+            _enforce_manual_subscription_expire_event(subscription)
 
     payload = {
         "status": "granted",

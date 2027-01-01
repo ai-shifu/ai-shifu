@@ -146,6 +146,9 @@ its origin:
   `--after-current` to stack. Repeating an immediate grant of the running
   plan stays a no-op: the command has no request id, and that guard is its
   only protection against handing a plan out twice.
+- 2027-01-01: only an immediate CLI grant forces a manual expiry. A queued
+  grant leaves the running plan's renewal reminder and the switch at its
+  period end in the shared lifecycle schedule.
 - 2026-12-30: a reward stays the documented exception. It is never refused,
   also on a subscription that is scheduled to cancel, and on a
   provider-managed subscription it waits behind earlier rewards. Changing
