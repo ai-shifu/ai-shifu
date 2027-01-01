@@ -40,7 +40,7 @@ from .plan_queue import (
     rechain_queued_plan_orders,
     waits_behind_another_plan,
 )
-from .preorders import PREORDER_STATE_PENDING_EFFECTIVE
+from .preorders import PREORDER_STATE_PENDING_EFFECTIVE, discard_deferred_plan_change
 from .preorders import (
     clear_subscription_preorder_metadata as _clear_subscription_preorder_metadata,
 )
@@ -346,7 +346,15 @@ def activate_subscription_for_paid_order(
                     expire_credit_bucket_balance_for_transition
                 ),
             )
-        if is_self_managed_billing_provider(subscription.billing_provider):
+        self_managed = is_self_managed_billing_provider(subscription.billing_provider)
+        if (
+            not self_managed
+            or order.order_type != BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL
+        ):
+            # Starting a new plan supersedes the old scheduled change even
+            # when a waiting order currently occupies the next-plan slot.
+            discard_deferred_plan_change(subscription)
+        if self_managed:
             # The next plan named here is the head of the plan queue. The
             # order being applied decides the plan, whatever still waits.
             subscription.next_product_bid = ""

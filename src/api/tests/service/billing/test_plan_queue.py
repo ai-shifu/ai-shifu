@@ -1578,6 +1578,37 @@ def test_a_scheduled_plan_change_survives_the_queue(
     assert BillingOrder.query.count() == len(origins)
 
 
+def test_immediate_upgrade_supersedes_a_change_saved_behind_a_preorder(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    app = billing_renewal_app
+    _seed_running_plan(
+        product_bid=MONTHLY_PRO, period_end=now_utc() + timedelta(days=10)
+    )
+    _subscription().next_product_bid = MONTHLY
+    dao.db.session.commit()
+    _stack_plan(app, "bill-pro", MONTHLY_PRO, CUSTOMER_PREORDER, paid_minutes_ago=10)
+
+    _start_plan_now(app, "bill-upgrade", YEARLY)
+    subscription = _subscription()
+    assert subscription.product_bid == YEARLY
+    assert subscription.next_product_bid == MONTHLY_PRO
+    assert subscription.metadata_json["preorder_order_bid"] == "bill-pro"
+    _run_boundary(app, monkeypatch, subscription.current_period_end_at)
+
+    dao.db.session.expire_all()
+    assert _subscription().product_bid == MONTHLY_PRO
+    assert _grant("bill-pro").metadata_json["bucket_credit_state"] == "available"
+    assert _subscription().next_product_bid == ""
+    assert "preorder_order_bid" not in _subscription().metadata_json
+    assert not BillingRenewalEvent.query.filter_by(
+        subscription_bid=SUBSCRIPTION,
+        event_type=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE,
+        status=BILLING_RENEWAL_EVENT_STATUS_PENDING,
+    ).count()
+
+
 def test_a_provider_managed_subscription_has_no_plan_queue(
     billing_renewal_app: Flask,
 ) -> None:
@@ -1655,6 +1686,8 @@ def test_rewards_that_wait_when_stripe_takes_the_subscription_over_follow_its_pe
     # Stripe reports whole seconds.
     started_at = now_utc().replace(microsecond=0)
     _seed_running_plan(product_bid=MONTHLY, period_end=started_at + timedelta(days=10))
+    _subscription().next_product_bid = YEARLY
+    dao.db.session.commit()
     # A Stripe upgrade checkout was opened while nothing waited. Rewards are
     # never refused, so two join the queue before that checkout is paid.
     for order_bid, paid_minutes_ago in (
@@ -1680,6 +1713,10 @@ def test_rewards_that_wait_when_stripe_takes_the_subscription_over_follow_its_pe
     ]
     for step in steps if order_first else reversed(steps):
         step()
+        # Even if the subscription event arrives first, the provider must
+        # never see the old scheduled change as the next product.
+        if _subscription().billing_provider == "stripe":
+            assert _subscription().next_product_bid == ""
 
     dao.db.session.expire_all()
     subscription = _subscription()

@@ -168,6 +168,9 @@ its origin:
   queue uses the next-plan pointer. Paid plans run for their full cycles.
   The original target returns when the queue empties and the downgrade
   event applies it at the next period end. No synthetic order is created.
+  Starting or upgrading immediately supersedes the earlier target. A
+  provider takeover also clears it, even if the provider event arrives
+  before the paid order. Both cases preserve the actual waiting orders.
 - 2026-12-31: the queue is ordered by the grant ledger entry, not by the
   cycle an order stores. A checkout stores the queue tail it was quoted, and
   plans that joined before it was paid would otherwise be pushed behind it

@@ -173,6 +173,15 @@ def mark_subscription_preorder_pending(
     subscription.updated_at = now_utc()
 
 
+def discard_deferred_plan_change(subscription: BillingSubscription) -> None:
+    """Forget an older scheduled change without touching any waiting order."""
+    metadata = subscription.metadata_json
+    if isinstance(metadata, dict) and _DEFERRED_PLAN_CHANGE_KEY in metadata:
+        updated = dict(metadata)
+        updated.pop(_DEFERRED_PLAN_CHANGE_KEY)
+        subscription.metadata_json = updated
+
+
 def clear_subscription_preorder_metadata(subscription: BillingSubscription) -> None:
     """Release the queue pointer and restore any orderless plan change."""
     metadata = (

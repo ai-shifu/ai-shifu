@@ -31,6 +31,7 @@ from .preorders import (
     PREORDER_STATE_PENDING_EFFECTIVE,
     SUBSCRIPTION_PREORDER_ORDER_BID_KEY,
     clear_subscription_preorder_metadata,
+    discard_deferred_plan_change,
     is_preorder_order,
     mark_subscription_preorder_pending,
     preorder_state,
@@ -479,11 +480,12 @@ def move_waiting_plans_behind_provider_period(
     """
     period_start_at = subscription.current_period_start_at
     period_end_at = subscription.current_period_end_at
-    if (
-        is_self_managed_billing_provider(subscription.billing_provider)
-        or period_start_at is None
-        or period_end_at is None
-    ):
+    if is_self_managed_billing_provider(subscription.billing_provider):
+        return []
+    # A provider update can precede the paid order. A local scheduled
+    # change must not reappear when we release the queue pointer below.
+    discard_deferred_plan_change(subscription)
+    if period_start_at is None or period_end_at is None:
         return []
     waiting = load_queued_plan_orders(subscription)
     if not waiting:
