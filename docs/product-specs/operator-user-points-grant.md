@@ -124,10 +124,12 @@ With an active plan that takes a waiting plan they place one behind it,
 whatever its tier.
 
 Bootstrap also reports `package_grant_restriction`, which is
-`provider_managed`, `immediate_only` or null. For `immediate_only` the
+`provider_managed`, `renewal_pending`, `immediate_only` or null. For `immediate_only` the
 subscription takes no waiting plan (it is scheduled to cancel, is not active
 or has no current plan), so the operator must explicitly choose immediate
-activation. Both choices are blocked for `provider_managed`. A blocked choice
+activation. Both choices are blocked for `provider_managed` and for
+`renewal_pending`. The latter applies only if no subscription is running
+and plan credits are still reserved. A blocked choice
 makes no request and produces no grant result event. The server rechecks the
 account on submission.
 

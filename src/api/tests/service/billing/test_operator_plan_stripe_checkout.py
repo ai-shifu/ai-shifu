@@ -761,7 +761,9 @@ def test_grant_options_report_only_cycle_restrictions(
     db.session.commit()
 
     sub = BillingSubscription.query.one()
-    product, found = manual_plan_grants.load_manual_plan_grant_options(sub)
+    product, found = manual_plan_grants.load_manual_plan_grant_options(
+        sub, creator_bid=sub.creator_bid
+    )
     assert product.product_bid == "bill-product-plan-monthly"
     assert found == restriction
     if state == "waiting":
@@ -770,7 +772,9 @@ def test_grant_options_report_only_cycle_restrictions(
             manual_plan_grants.load_manual_plan_grant_deferred_start(sub)
             == boundary + 3 * _MONTH
         )
-    assert manual_plan_grants.load_manual_plan_grant_options(None) == (None, None)
+    assert manual_plan_grants.load_manual_plan_grant_options(
+        None, creator_bid="creator-with-no-credits"
+    ) == (None, None)
     assert manual_plan_grants.load_manual_plan_grant_deferred_start(None) is None
 
 
@@ -936,6 +940,9 @@ def test_grant_is_refused_while_a_plan_waits_on_a_subscription_that_ended(
 
     # Starting a second subscription would strand the plan that waits, so the
     # operator is sent to look at it first.
+    assert manual_plan_grants.load_manual_plan_grant_options(
+        None, creator_bid=sub.creator_bid
+    ) == (None, "renewal_pending")
     for immediate in (True, False):
         with pytest.raises(AppError) as exc:
             _grant(app, "new-plan", immediate=immediate)

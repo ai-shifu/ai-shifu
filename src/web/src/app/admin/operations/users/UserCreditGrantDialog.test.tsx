@@ -745,32 +745,45 @@ describe('UserCreditGrantDialog', () => {
     },
   );
 
-  test('prevents both timing choices for a provider-managed subscription', async () => {
-    mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
-      ...packageBootstrap,
-      package_grant_restriction: 'provider_managed',
-    });
-    render(
-      <UserCreditGrantDialog
-        open
-        user={baseUser}
-        onOpenChange={jest.fn()}
-        onGranted={jest.fn()}
-      />,
-    );
-    await selectPackage();
-    expect(screen.getByRole('alert')).toHaveTextContent(
+  test.each([
+    [
+      'provider_managed',
       'server.billing.adminPlanGrantProviderManagedConflict',
-    );
-    expect(
-      screen.getByRole('button', {
-        name: 'module.operationsUser.grantDialog.confirmButton',
-      }),
-    ).toBeDisabled();
-    expect(screen.queryByRole('button', { name: immediate })).toBeNull();
-    expect(mockGrantAdminOperationUserPackage).not.toHaveBeenCalled();
-    expect(mockTrackEvent).not.toHaveBeenCalled();
-  });
+    ],
+    ['renewal_pending', 'server.billing.manualPlanGrantRenewalConflict'],
+  ] as const)(
+    'blocks a package grant before confirmation for %s',
+    async (restriction, message) => {
+      mockGetAdminOperationUserGrantBootstrap.mockResolvedValueOnce({
+        ...packageBootstrap,
+        ...(restriction === 'renewal_pending'
+          ? {
+              package_deferred_start_at: null,
+              package_running_period_end_at: null,
+            }
+          : {}),
+        package_grant_restriction: restriction,
+      });
+      render(
+        <UserCreditGrantDialog
+          open
+          user={baseUser}
+          onOpenChange={jest.fn()}
+          onGranted={jest.fn()}
+        />,
+      );
+      await selectPackage();
+      expect(screen.getByRole('alert')).toHaveTextContent(message);
+      expect(
+        screen.getByRole('button', {
+          name: 'module.operationsUser.grantDialog.confirmButton',
+        }),
+      ).toBeDisabled();
+      expect(screen.queryByRole('button', { name: immediate })).toBeNull();
+      expect(mockGrantAdminOperationUserPackage).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    },
+  );
 
   test('defaults to one free preorder, confirms its period, and tracks once on settlement', async () => {
     let finish!: (value: unknown) => void;

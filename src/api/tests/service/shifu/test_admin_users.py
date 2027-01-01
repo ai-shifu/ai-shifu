@@ -4726,6 +4726,33 @@ def test_package_grant_bootstrap_reports_the_period_end_and_account_restriction(
     assert preview["package_grant_restriction"] == restriction
 
 
+def test_package_grant_bootstrap_warns_when_only_reserved_plan_credits_remain(
+    app: object, test_client: object, package_grant_user: str
+) -> None:
+    with app.app_context():
+        _seed_credit_wallet_bucket(
+            creator_bid=package_grant_user,
+            bucket_bid="bucket-ended-plan",
+            available_credits="0",
+            bucket_category=CREDIT_BUCKET_CATEGORY_SUBSCRIPTION,
+            source_type=CREDIT_SOURCE_TYPE_SUBSCRIPTION,
+            effective_from=now_utc() - timedelta(days=32),
+            effective_to=now_utc() - timedelta(days=2),
+        )
+        bucket = CreditWalletBucket.query.filter_by(
+            creator_bid=package_grant_user
+        ).one()
+        bucket.reserved_credits = Decimal(5)
+        db.session.commit()
+
+    preview = get_ok(
+        test_client, f"{_USERS_URL}/{package_grant_user}/credit-grant/bootstrap"
+    )["data"]
+    assert preview["package_grant_restriction"] == "renewal_pending"
+    assert preview["package_running_period_end_at"] is None
+    assert preview["package_deferred_start_at"] is None
+
+
 def test_package_grant_bootstrap_previews_the_end_of_the_last_waiting_plan(
     app: object, test_client: object, package_grant_user: str
 ) -> None:

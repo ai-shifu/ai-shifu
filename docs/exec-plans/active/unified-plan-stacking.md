@@ -443,8 +443,10 @@ of this change in place. There is no automated drain step.
   may answer `subscriptionUpgradePeriodTooShort` (7131).
   `prepaid_offset_amount` is always `0` and `preorder_order_bid` always
   `null` for new orders.
-- Operator grant bootstrap: `package_grant_restriction` is now only
-  `provider_managed`, `immediate_only` or `null`;
+- Operator grant bootstrap: `package_grant_restriction` is
+  `provider_managed`, `immediate_only`, `renewal_pending` or `null`.
+  Only reserved plan credits without a running subscription produce
+  `renewal_pending`. Preview and submit share this check.
   `package_deferred_start_at` is the queue tail.
   `package_running_period_end_at` is the end of the running period, so the
   dialog previews an immediate grant as ending on the later of that date and

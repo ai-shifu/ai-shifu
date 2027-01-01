@@ -117,7 +117,9 @@ def _load_active_package_grant_context(
     as_of: datetime,
 ) -> tuple[str, datetime | None, str | None, datetime | None]:
     subscription = load_primary_active_subscription(creator_bid, as_of=as_of)
-    product, restriction = load_manual_plan_grant_options(subscription)
+    product, restriction = load_manual_plan_grant_options(
+        subscription, creator_bid=creator_bid
+    )
     return (
         str(product.display_name_i18n_key or "").strip() if product else "",
         # A plan granted "after the current one" starts when every plan the

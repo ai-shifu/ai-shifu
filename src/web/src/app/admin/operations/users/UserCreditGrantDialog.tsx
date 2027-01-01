@@ -563,12 +563,12 @@ export default function UserCreditGrantDialog({
     bootstrapPayload?.package_deferred_start_at,
   );
   const restriction = bootstrapPayload?.package_grant_restriction;
-  // A plan can always be stacked or overlapped on a subscription the platform
-  // manages itself. Only a provider-managed cycle refuses a grant.
   const blockedReasonKey =
     restriction === 'provider_managed'
       ? 'server.billing.adminPlanGrantProviderManagedConflict'
-      : null;
+      : restriction === 'renewal_pending'
+        ? 'server.billing.manualPlanGrantRenewalConflict'
+        : null;
   // An older server can ignore an unrecognized timing choice and apply it now.
   const timingUnavailable = Boolean(
     staleTimingMessage ||

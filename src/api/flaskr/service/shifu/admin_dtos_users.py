@@ -410,11 +410,11 @@ class AdminOperationUserGrantBootstrapDTO(BaseModel):
         default=None,
         description="When the running period ends, or null without a subscription. A plan granted immediately ends no earlier than this.",
     )
-    package_grant_restriction: Literal["provider_managed", "immediate_only"] | None = (
-        Field(
-            default=None,
-            description="Account-level restriction on the available grant options",
-        )
+    package_grant_restriction: (
+        Literal["provider_managed", "immediate_only", "renewal_pending"] | None
+    ) = Field(
+        default=None,
+        description="Account-level restriction on the available grant options",
     )
     current_subscription_product_display_name_i18n_key: str = Field(
         default="",

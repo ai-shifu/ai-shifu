@@ -300,9 +300,11 @@ def has_reserved_plan_credits(creator_bid: str) -> bool:
 
 def load_manual_plan_grant_options(
     subscription: BillingSubscription | None,
+    *,
+    creator_bid: str,
 ) -> tuple[
     BillingProduct | None,
-    Literal["provider_managed", "immediate_only"] | None,
+    Literal["provider_managed", "immediate_only", "renewal_pending"] | None,
 ]:
     """Return the current product and account restrictions shared by preview and submit.
 
@@ -312,6 +314,10 @@ def load_manual_plan_grant_options(
     refuses a plan that waits: the subscription ends with its running period.
     """
     if subscription is None:
+        # Starting a new subscription would strand the reserved plan on
+        # the one that ended. A running subscription can still stack plans.
+        if has_reserved_plan_credits(creator_bid):
+            return None, "renewal_pending"
         return None, None
     product = load_plan_product_by_bid(subscription.product_bid)
     return product, resolve_plan_stack_restriction(subscription, product)
@@ -417,17 +423,12 @@ def grant_manual_plan_to_user(
 
                 granted_at = now_utc()
                 current_product, restriction = load_manual_plan_grant_options(
-                    subscription
+                    subscription, creator_bid=normalized_user_bid
                 )
                 if restriction == "provider_managed":
                     raise_error("server.billing.adminPlanGrantProviderManagedConflict")
                 check_plan_payments(normalized_user_bid, granted_at)
-                if subscription is None and has_reserved_plan_credits(
-                    normalized_user_bid
-                ):
-                    # No subscription runs, yet a plan still holds reserved
-                    # credits on one that ended. A new subscription beside it
-                    # would leave that plan stranded for good.
+                if restriction == "renewal_pending":
                     raise_error("server.billing.manualPlanGrantRenewalConflict")
 
                 subscription_metadata = {
