@@ -50,6 +50,9 @@ jobs:
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
+          if grep -Eq '^src/api/(flaskr/service/learn/(dictation(_routes)?|lesson_request)|tests/service/learn/test_dictation_upload)\.py$' /tmp/backend-changed-files.txt; then
+            echo "dictation_gateway=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Set up Python
         if: steps.backend-changes.outputs.run == 'true'
@@ -121,6 +124,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends redis-server ffmpeg
           redis-server --version
           ffmpeg -version
+
+      - name: Test dictation uploads through nginx on Linux
+        if: steps.backend-changes.outputs.dictation_gateway == 'true'
+        working-directory: src/api
+        env:
+          RUN_DICTATION_GATEWAY_TESTS: "1"
+        run: |
+          docker pull nginx:latest
+          python -m pytest -v --tb=short tests/service/learn/test_dictation_upload.py::test_authenticated_multipart_and_disconnect_through_nginx
 
       - name: Run contract tests
         if: steps.backend-changes.outputs.run == 'true'

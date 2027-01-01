@@ -8,10 +8,16 @@ from flaskr.service.learn import lesson_request
 
 
 @pytest.mark.parametrize(
+    ("proxy", "other"),
+    [("127.0.0.1", "192.0.2.1"), ("172.19.0.2", "172.19.0.3")],
+    ids=["loopback", "bridge"],
+)
+@pytest.mark.parametrize(
     ("trusted", "host", "origin", "site", "allowed"),
     [
         (True, "learn.example", "https://learn.example", "same-origin", True),
         (True, "learn.example", "https://learn.example:8443", "same-origin", True),
+        (False, "learn.example", "https://learn.example:8443", "same-origin", False),
         (True, "[::1]", "https://[::1]:8443", "same-origin", True),
         (True, "learn.example", "https://learn.example:8080", "same-site", False),
         (True, "learn.example", "https://learn.example", "same-site", False),
@@ -32,6 +38,8 @@ from flaskr.service.learn import lesson_request
     ],
 )
 def test_dictation_public_origin(
+    proxy: str,
+    other: str,
     trusted: bool,
     host: str,
     origin: str,
@@ -39,7 +47,7 @@ def test_dictation_public_origin(
     allowed: bool,
 ) -> None:
     app = Flask(__name__)
-    app.config.update(ENV="production", TRUSTED_PROXY_CIDRS="127.0.0.1/32")
+    app.config.update(ENV="production", TRUSTED_PROXY_CIDRS=f"{proxy}/32")
     headers = {
         "Origin": origin,
         "X-Forwarded-Proto": "https",
@@ -53,7 +61,7 @@ def test_dictation_public_origin(
         app.test_request_context(
             base_url=f"http://{host}",
             headers=headers,
-            environ_base={"REMOTE_ADDR": "127.0.0.1" if trusted else "192.0.2.1"},
+            environ_base={"REMOTE_ADDR": proxy if trusted else other},
         ),
     ):
         if allowed:

@@ -7,6 +7,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import wave
 from contextlib import nullcontext
 from dataclasses import dataclass
@@ -1174,6 +1175,7 @@ def test_multipart_spool_is_closed_and_bodies_stay_private(
 def test_authenticated_multipart_and_disconnect_through_nginx(
     lesson: Lesson,
     nginx_config: str,
+    request: pytest.FixtureRequest,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     multipart_streams: list,
@@ -1184,12 +1186,30 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
         pytest.skip(
             "Set RUN_DICTATION_GATEWAY_TESTS=1 to use local Docker and nginx:latest"
         )
-    # The test server listens on loopback and only receives the local gateway.
-    monkeypatch.setitem(lesson.app.config, "TRUSTED_PROXY_CIDRS", "127.0.0.1/32")
     monkeypatch.setitem(lesson.app.config, "ENV", "production")
     docker = shutil.which("docker") or str(Path.home() / ".docker/bin/docker")
-    upstream = make_server("127.0.0.1", 0, lesson.app, threaded=True)
+
+    def run_docker(*args: str, check: bool = True) -> str:
+        return subprocess.run(
+            [docker, *args],
+            timeout=45,
+            capture_output=True,
+            text=True,
+            check=check,
+        ).stdout.strip()
+
     gateway_name = f"dictation-test-{uuid4().hex[:12]}"
+    network = run_docker("network", "create", gateway_name)
+    request.addfinalizer(lambda: run_docker("network", "rm", network))
+    # Native Linux reaches the host through the bridge. Docker Desktop forwards
+    # host-gateway connections from its VM to loopback on the host.
+    bind_address, host = "127.0.0.1", "host-gateway"
+    if sys.platform == "linux":
+        bind_address = host = run_docker(
+            "network", "inspect", "-f", "{{(index .IPAM.Config 0).Gateway}}", network
+        )
+    upstream = make_server(bind_address, 0, lesson.app, threaded=True)
+    request.addfinalizer(upstream.server_close)
     config = Path(__file__).resolve().parents[5] / "docker" / nginx_config
     forwarded = tmp_path / "nginx.conf"
     forwarded.write_text(
@@ -1197,15 +1217,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
     )
     server = Thread(target=upstream.serve_forever, daemon=True)
     server.start()
-
-    def run_docker(*args: str) -> str:
-        return subprocess.run(
-            [docker, *args],
-            timeout=45,
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
+    request.addfinalizer(lambda: run_docker("rm", "-fv", gateway_name, check=False))
 
     entered, release, completed = Event(), Event(), Event()
 
@@ -1225,20 +1237,31 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             "never",
             "--name",
             gateway_name,
+            "--network",
+            network,
             "-p",
             "127.0.0.1::8080",
             "--add-host",
-            "ai-shifu-api:host-gateway",
+            f"ai-shifu-api:{host}",
             "--add-host",
-            "ai-shifu-api-dev:host-gateway",
+            f"ai-shifu-api-dev:{host}",
             "--add-host",
-            "ai-shifu-web:host-gateway",
+            f"ai-shifu-web:{host}",
             "--add-host",
-            "ai-shifu-web-dev:host-gateway",
+            f"ai-shifu-web-dev:{host}",
             "-v",
             f"{forwarded}:/etc/nginx/nginx.conf:ro",
             "nginx:latest",
         )
+        peer = "127.0.0.1"
+        if sys.platform == "linux":
+            peer = run_docker(
+                "inspect",
+                "-f",
+                "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+                gateway_name,
+            )
+        monkeypatch.setitem(lesson.app.config, "TRUSTED_PROXY_CIDRS", f"{peer}/32")
         address = run_docker("port", gateway_name, "8080/tcp")
         origin = f"http://{address}"
         port = int(address.rsplit(":", 1)[1])
@@ -1256,7 +1279,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             "preview_mode": "true",
             "input_kind": "interaction",
         }
-        with httpx.Client(timeout=10) as client:
+        with httpx.Client(timeout=10, trust_env=False) as client:
             for retry in range(20):
                 try:
                     client.get(f"{origin}/api/health")
@@ -1414,12 +1437,5 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
         assert "SYNTHETIC_PRIVATE_TRANSCRIPT" not in output
     finally:
         release.set()
-        subprocess.run(
-            [docker, "rm", "-fv", gateway_name],
-            check=False,
-            timeout=45,
-            capture_output=True,
-        )
         upstream.shutdown()
-        upstream.server_close()
         server.join(timeout=5)
