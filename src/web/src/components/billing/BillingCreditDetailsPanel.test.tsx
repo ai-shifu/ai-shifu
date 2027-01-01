@@ -502,6 +502,35 @@ describe('BillingCreditDetailsPanel', () => {
     ]);
   });
 
+  test('distinguishes undated plan credits from independent gifts', () => {
+    const overview = mockUseBillingOverview().data;
+    mockUseBillingOverview.mockReturnValue({
+      data: {
+        ...overview,
+        wallet: { ...overview.wallet, available_credits: 7 },
+        credit_balances: [
+          {
+            category: 'subscription',
+            amount: 5,
+            status: 'available',
+            effective_to: null,
+          },
+          {
+            category: 'gift',
+            amount: 2,
+            status: 'available',
+            effective_to: null,
+          },
+        ],
+      },
+    });
+    render(<BillingCreditDetailsPanel />);
+    expectCreditRows('subscription', [
+      ['5.00', 'module.billing.details.followsPlan'],
+    ]);
+    expectCreditRows('gift', [['2.00', 'module.billing.ledger.neverExpires']]);
+  });
+
   test('preserves the precision of the total and its available rows', () => {
     const overview = mockUseBillingOverview().data;
     mockUseBillingOverview.mockReturnValue({

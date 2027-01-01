@@ -709,6 +709,7 @@ export type I18nKey =
   | 'module.billing.customization.providers.wechatpay'
   | 'module.billing.details.actions.upgradeNow'
   | 'module.billing.details.emptyValidityLabel'
+  | 'module.billing.details.followsPlan'
   | 'module.billing.details.frozenPack'
   | 'module.billing.details.subscription.accessUntil'
   | 'module.billing.details.subscription.autoRenew'

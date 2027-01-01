@@ -647,6 +647,7 @@
       "upgradeNow": "ابھی اپ گریڈ کریں۔"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "پلان کے ساتھ میعاد ختم ہوگی",
     "frozenPack": "منجمد",
     "subscription": {
       "accessUntil": "کے لیے دستیاب ہے۔",

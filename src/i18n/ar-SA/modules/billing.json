@@ -647,6 +647,7 @@
       "upgradeNow": "الترقية الآن"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "تنتهي بانتهاء الباقة",
     "frozenPack": "مجمّدة",
     "subscription": {
       "accessUntil": "متاح حتى",

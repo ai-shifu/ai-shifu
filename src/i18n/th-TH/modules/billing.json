@@ -647,6 +647,7 @@
       "upgradeNow": "อัปเกรดตอนนี้"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "หมดอายุพร้อมแพ็กเกจ",
     "frozenPack": "ถูกระงับ",
     "subscription": {
       "accessUntil": "ใช้งานได้ถึง",

@@ -647,6 +647,7 @@
       "upgradeNow": "Mettre à niveau"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "Expire avec le forfait",
     "frozenPack": "Gelé",
     "subscription": {
       "accessUntil": "Accès jusqu’au",

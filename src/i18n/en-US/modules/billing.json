@@ -647,6 +647,7 @@
       "upgradeNow": "Upgrade now"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "Expires with the plan",
     "frozenPack": "Frozen",
     "subscription": {
       "accessUntil": "Access until",

@@ -647,6 +647,7 @@
       "upgradeNow": "Cambiar a un plan superior"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "Caduca con el plan",
     "frozenPack": "Congelado",
     "subscription": {
       "accessUntil": "Acceso hasta",

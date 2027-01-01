@@ -149,10 +149,15 @@ function CategoryValidityCell({
     );
   }
   if (row.category !== 'topup') {
+    if (row.effective_to) {
+      return (
+        <>{formatBillingCompactDateTime(row.effective_to, i18n.language)}</>
+      );
+    }
     return (
       <>
-        {row.effective_to
-          ? formatBillingCompactDateTime(row.effective_to, i18n.language)
+        {row.category === 'subscription'
+          ? t('module.billing.details.followsPlan')
           : t('module.billing.ledger.neverExpires')}
       </>
     );

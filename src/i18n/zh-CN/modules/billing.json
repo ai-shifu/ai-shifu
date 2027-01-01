@@ -647,6 +647,7 @@
       "upgradeNow": "立即升级"
     },
     "emptyValidityLabel": "--",
+    "followsPlan": "随套餐到期",
     "frozenPack": "已冻结",
     "subscription": {
       "accessUntil": "可使用至",
