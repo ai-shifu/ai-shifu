@@ -858,9 +858,17 @@ def test_grant_plan_starts_its_transaction_after_it_holds_the_lock(
     assert open_transaction_at_lock == [False]
 
 
+@pytest.mark.parametrize(
+    ("provider", "channel"), [("stripe", "checkout_session"), ("alipay", "alipay_qr")]
+)
+@pytest.mark.parametrize("same_plan", [False, True], ids=["different", "same"])
 @pytest.mark.parametrize("extra", [(), ("--after-current",)], ids=["now", "stacked"])
-def test_grant_plan_is_refused_while_a_customer_checkout_can_settle(
-    billing_cli_db_app: Flask, extra: tuple[str, ...]
+def test_open_checkout_blocks_only_grants_that_would_issue_a_plan(
+    billing_cli_db_app: Flask,
+    extra: tuple[str, ...],
+    same_plan: bool,
+    provider: str,
+    channel: str,
 ) -> None:
     subscription, products = _seed_running_yearly_plan(billing_cli_db_app)
     opened_at = now_utc()
@@ -871,8 +879,8 @@ def test_grant_plan_is_refused_while_a_customer_checkout_can_settle(
             order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_UPGRADE,
             product_bid=products[1].product_bid,
             subscription_bid=subscription.subscription_bid,
-            payment_provider="stripe",
-            channel="checkout_session",
+            payment_provider=provider,
+            channel=channel,
             provider_reference_id="cs_open_checkout",
             status=BILLING_ORDER_STATUS_PENDING,
             metadata_json={"checkout_type": "subscription"},
@@ -882,19 +890,19 @@ def test_grant_plan_is_refused_while_a_customer_checkout_can_settle(
     )
     db.session.commit()
 
-    result = _grant_plan(billing_cli_db_app, products[0].product_code, *extra)
+    product = products[1 if same_plan else 0]
+    result = _grant_plan(billing_cli_db_app, product.product_code, *extra)
 
-    # Settling that checkout would hand the cycle to the provider and strand
-    # a plan granted in the meantime.
-    assert result.exit_code == 1
+    if same_plan and not extra:
+        assert result.exit_code == 0, result.output
+        assert json.loads(result.output)["status"] == "noop_active"
+    else:
+        assert result.exit_code == 1
     db.session.expire_all()
     assert subscription.product_bid == products[1].product_bid
-    assert (
-        BillingOrder.query.filter(
-            BillingOrder.bill_order_bid != "bill-open-checkout"
-        ).count()
-        == 0
-    )
+    checkout_order = BillingOrder.query.one()
+    assert checkout_order.bill_order_bid == "bill-open-checkout"
+    assert checkout_order.status == BILLING_ORDER_STATUS_PENDING
     assert CreditLedgerEntry.query.count() == 0
 
 

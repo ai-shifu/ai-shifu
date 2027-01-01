@@ -2272,27 +2272,15 @@ def grant_billing_plan_by_identify(
             aggregate = load_user_aggregate(aggregate.user_bid) or aggregate
 
         try:
-            # Refused while a paid plan is due but not started yet, and while
-            # a customer checkout can still settle: the grant would otherwise
-            # start beside that plan or be stranded behind that checkout.
+            # Establish that the plan really is still running under the lock.
+            # A due preorder must not be treated as a running plan.
             existing_subscription = load_subscription_for_checkout(
                 aggregate.user_bid,
                 due_preorder_error="server.billing.manualPlanGrantRenewalConflict",
             )
-            check_plan_payments(aggregate.user_bid, now_utc())
-            if existing_subscription is None and has_reserved_plan_credits(
-                aggregate.user_bid
-            ):
-                # No subscription runs, yet a plan still holds reserved
-                # credits on one that ended. A new subscription beside it
-                # would leave that plan stranded for good.
-                raise_error("server.billing.manualPlanGrantRenewalConflict")
-        except AppError as exc:
-            raise click.ClickException(str(exc.message)) from exc
-        current_product = None
-        if existing_subscription is not None:
             if (
                 not after_current
+                and existing_subscription is not None
                 and str(existing_subscription.product_bid or "").strip()
                 == product.product_bid
             ):
@@ -2314,6 +2302,17 @@ def grant_billing_plan_by_identify(
                     "email": aggregate.email,
                     "mobile": aggregate.mobile,
                 }
+            # Only a new grant can conflict with an open customer checkout
+            # or strand credits reserved on a subscription that ended.
+            check_plan_payments(aggregate.user_bid, now_utc())
+            if existing_subscription is None and has_reserved_plan_credits(
+                aggregate.user_bid
+            ):
+                raise_error("server.billing.manualPlanGrantRenewalConflict")
+        except AppError as exc:
+            raise click.ClickException(str(exc.message)) from exc
+        current_product = None
+        if existing_subscription is not None:
             current_product = load_plan_product_by_bid(
                 existing_subscription.product_bid
             )
