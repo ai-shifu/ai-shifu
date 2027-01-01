@@ -54,12 +54,13 @@ def grant_admin_creator_entitlements(
     """
     if set(payload) - {*_GRANT_TARGET_FIELDS, *ENTITLEMENT_FLAG_FIELDS}:
         raise_param_error("payload")
+    requested_creator_bid = str(payload.get("creator_bid") or "")
     creator_mobile = str(payload.get("creator_mobile") or "")
     with unit_of_work():
         target_creator_bid, creator_granted_now, created_new_user = (
             resolve_admin_entitlement_grant_target(
                 app,
-                creator_bid=str(payload.get("creator_bid") or ""),
+                creator_bid=requested_creator_bid,
                 creator_mobile=creator_mobile,
             )
         )
@@ -68,11 +69,21 @@ def grant_admin_creator_entitlements(
             target_creator_bid,
             **_parse_entitlement_flags(payload),
         )
-        clear_admin_creator_customization_draft(
-            app,
-            creator_bid=target_creator_bid,
-            creator_mobile=creator_mobile,
-        )
+        # Draft storage prefers creator_bid over the contact key. A contact-only
+        # grant creates the account first, so clearing with the new bid would
+        # leave the pre-registration mobile draft in place.
+        if requested_creator_bid.strip():
+            clear_admin_creator_customization_draft(
+                app,
+                creator_bid=target_creator_bid,
+                creator_mobile="",
+            )
+        else:
+            clear_admin_creator_customization_draft(
+                app,
+                creator_bid="",
+                creator_mobile=creator_mobile,
+            )
     if creator_granted_now:
         run_admin_creator_granted_post_auth(
             app,
