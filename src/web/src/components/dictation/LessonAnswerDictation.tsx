@@ -1,123 +1,58 @@
-import {
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
-import { createPortal } from 'react-dom';
+import { useLayoutEffect, useRef } from 'react';
+import type { InputActionProps } from 'markdown-flow-ui/renderer';
 import type { DictationTarget } from '@/api/learning';
 import { DictateButton, DictationBar } from './DictationBar';
 import { useDictationEnabled } from './dictation-availability';
 import { useDictation } from './use-dictation';
 import styles from './DictationBar.module.scss';
 
-type AnswerProps = {
+type AnswerProps = InputActionProps & {
   mode: 'read' | 'listen';
   target: Omit<DictationTarget, 'inputKind'>;
   attachments: readonly string[];
-  uploading: boolean;
 };
 
-// MarkdownFlow owns the draft and submit handlers. Its pinned renderer exposes
-// the input group in the DOM but has no slot for a supplemental action.
-export function LessonAnswerDictation({
-  root,
-  ...props
-}: AnswerProps & { root: RefObject<HTMLElement | null> }) {
-  const enabled = useDictationEnabled();
-  const [field, setField] = useState<HTMLTextAreaElement | null>(null);
-  const { mode } = props;
-
-  useEffect(() => {
-    const host = root.current;
-    if (!host || !enabled) return;
-    const sync = () => {
-      const scope =
-        mode === 'listen'
-          ? host.querySelector('.slide-player__interaction-body')
-          : host;
-      setField(
-        scope?.querySelector<HTMLTextAreaElement>(
-          '.custom-variable-container [data-slot="input-group"] textarea[data-slot="input-group-control"]:enabled:not([readonly])',
-        ) ?? null,
-      );
-    };
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(host, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ['disabled', 'readonly'],
-    });
-    return () => observer.disconnect();
-  }, [root, mode, enabled]);
-
-  const group = field?.closest<HTMLElement>('[data-slot="input-group"]');
-  if (!enabled || !field || !group || !field.isConnected) return null;
-  return createPortal(
-    <AnswerControls
-      {...props}
-      field={field}
-      group={group}
-    />,
-    group,
-  );
+export function LessonAnswerDictation(props: AnswerProps) {
+  return useDictationEnabled() ? <AnswerControls {...props} /> : null;
 }
 
 function AnswerControls({
-  group,
-  field,
   mode,
   target,
   attachments,
-  uploading,
-}: AnswerProps & {
-  group: HTMLElement;
-  field: HTMLTextAreaElement;
-}) {
-  const container = useMemo(() => ({ current: group }), [group]);
-  const draftRevision = useMemo(
-    () => ({ field, attachments }),
-    [field, attachments],
-  );
+  value,
+  disabled,
+  insertText,
+}: AnswerProps) {
+  const controls = useRef<HTMLSpanElement>(null);
   const dictation = useDictation({
-    enabled: !uploading,
-    container,
+    enabled: !disabled,
+    getField: () => controls.current?.parentElement?.querySelector('textarea'),
     mode,
     target: { ...target, inputKind: 'interaction' },
-    draftRevision,
-    onText: draft => {
-      // Report an edit through the same native input event as typing.
-      field.setRangeText(draft, 0, field.value.length, 'end');
-      field.dispatchEvent(new Event('input', { bubbles: true }));
-    },
+    value,
+    draftRevision: attachments,
+    applyEdit: ({ replacement }) => insertText(replacement),
   });
   const active = dictation.phase !== 'idle';
   const { cancel } = dictation;
-  const controls = useRef<HTMLSpanElement>(null);
   const wasActive = useRef(false);
 
   useLayoutEffect(() => {
-    if (active) {
-      const interaction = field.closest('.custom-variable-container');
-      // Choices stay available while recording. Changing one invalidates the
-      // pending edit and keeps the renderer's new choice intact.
-      const onDraftInput = (event: Event) => {
-        if (
-          event.target === field ||
-          (event.target instanceof HTMLInputElement &&
-            event.target.type === 'checkbox')
-        ) {
-          cancel();
-        }
-      };
-      interaction?.addEventListener('input', onDraftInput);
-      return () => interaction?.removeEventListener('input', onDraftInput);
-    }
-  }, [active, cancel, field]);
+    if (!active) return;
+    // Stop capture immediately on a choice change, before a late insertion
+    // would be rejected by the renderer.
+    const choices = controls.current?.closest('.multi-select-container');
+    const onChoice = (event: Event) => {
+      if (
+        event.target instanceof HTMLInputElement &&
+        event.target.type === 'checkbox'
+      )
+        cancel();
+    };
+    choices?.addEventListener('input', onChoice);
+    return () => choices?.removeEventListener('input', onChoice);
+  }, [active, cancel]);
 
   useLayoutEffect(() => {
     if (
@@ -144,7 +79,7 @@ function AnswerControls({
         <DictateButton
           answer
           start={dictation.start}
-          disabled={uploading}
+          disabled={disabled}
         />
       )}
     </span>

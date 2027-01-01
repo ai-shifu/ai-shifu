@@ -1021,7 +1021,7 @@ export default function AskBlock({
         !liveVoice.textPending));
   const dictation = useDictation({
     enabled: canDictate && !imagesUploading && !isStreamingRef.current,
-    container: inputWrapperRef,
+    getField: () => inputWrapperRef.current?.querySelector('textarea'),
     mode: isLive ? 'live_voice' : 'text',
     target: {
       shifuBid: shifu_bid,
@@ -1031,7 +1031,7 @@ export default function AskBlock({
     },
     value: inputValue,
     draftRevision: attachedImages,
-    onText: editDraft,
+    applyEdit: ({ draft }) => editDraft(draft),
   });
   const dictateButton = canDictate ? (
     <DictateButton

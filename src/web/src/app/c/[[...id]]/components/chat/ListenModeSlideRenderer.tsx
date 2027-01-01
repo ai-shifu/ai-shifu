@@ -2625,28 +2625,31 @@ const ListenModeSlideRenderer = ({
             ? createPortal(desktopAskOverlay, fullscreenPortalContainer)
             : desktopAskOverlay
           : null}
-        {acceptsImages &&
-          answerItem?.isDictationAnchor === true &&
-          !answerItem.user_input?.trim() &&
-          !interactionInputMap[answerItem.element_bid]?.trim() &&
-          imageTarget?.blockBid &&
-          shifuBid &&
-          lessonId && (
-            <LessonAnswerDictation
-              root={slideShellRef}
-              mode='listen'
-              target={{
-                shifuBid,
-                outlineBid: lessonId,
-                elementBid: imageTarget.blockBid,
-                preview: previewMode,
-              }}
-              attachments={images}
-              uploading={imagesUploading}
-            />
-          )}
         <Slide
           showImageInput={acceptsImages}
+          renderInputActions={
+            acceptsImages &&
+            answerItem?.isDictationAnchor === true &&
+            !answerItem.user_input?.trim() &&
+            !interactionInputMap[answerItem.element_bid]?.trim() &&
+            answerItem.element_bid &&
+            shifuBid &&
+            lessonId
+              ? input => (
+                  <LessonAnswerDictation
+                    {...input}
+                    mode='listen'
+                    target={{
+                      shifuBid,
+                      outlineBid: lessonId,
+                      elementBid: answerItem.element_bid,
+                      preview: previewMode,
+                    }}
+                    attachments={images}
+                  />
+                )
+              : undefined
+          }
           imageInput={
             imageTarget?.type === 'interaction' ? imageInput : undefined
           }

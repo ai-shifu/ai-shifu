@@ -211,6 +211,28 @@ const ContentBlock = memo(
             lessonFeedbackInteractionDefaultValueOptions
           }
           showImageInput={acceptsImages}
+          renderInputActions={
+            acceptsImages &&
+            item.isDictationAnchor === true &&
+            !item.user_input?.trim() &&
+            answerCourseId &&
+            answerLessonId &&
+            blockBid
+              ? input => (
+                  <LessonAnswerDictation
+                    {...input}
+                    mode='read'
+                    target={{
+                      shifuBid: answerCourseId,
+                      outlineBid: answerLessonId,
+                      elementBid: blockBid,
+                      preview: previewMode,
+                    }}
+                    attachments={images}
+                  />
+                )
+              : undefined
+          }
           imageInput={
             learnerImagesEnabled &&
             item.type === ChatContentItemType.INTERACTION
@@ -225,25 +247,6 @@ const ContentBlock = memo(
           }
           onTypeFinished={handleTypeFinished}
         />
-        {acceptsImages &&
-          item.isDictationAnchor === true &&
-          !item.user_input?.trim() &&
-          answerCourseId &&
-          answerLessonId &&
-          blockBid && (
-            <LessonAnswerDictation
-              root={mediaRootRef}
-              mode='read'
-              target={{
-                shifuBid: answerCourseId,
-                outlineBid: answerLessonId,
-                elementBid: blockBid,
-                preview: previewMode,
-              }}
-              attachments={images}
-              uploading={imagesUploading}
-            />
-          )}
         {shouldRenderExternalCustomButton && externalCustomButtonInnerHtml ? (
           <button
             type='button'

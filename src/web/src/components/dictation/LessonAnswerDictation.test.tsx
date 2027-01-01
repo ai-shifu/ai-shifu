@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { transcribeInput } from '@/api/learning';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
@@ -35,6 +35,8 @@ function EditableAnswer({
   readonly = false,
   fieldKey = 'original',
   draftImages = attachments,
+  disabled = false,
+  insertText,
 }: {
   mode?: 'read' | 'listen';
   preview?: boolean;
@@ -42,39 +44,40 @@ function EditableAnswer({
   readonly?: boolean;
   fieldKey?: string;
   draftImages?: readonly string[];
+  disabled?: boolean;
+  insertText?: (replacement: string) => boolean;
 }) {
-  const root = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  const [value, setValue] = useState('private draft');
+  const insert = (text: string) => {
+    const { selectionStart, selectionEnd } = field.current!;
+    setValue(value.slice(0, selectionStart) + text + value.slice(selectionEnd));
+    return true;
+  };
   return (
     <DictationAvailability enabled={enabled}>
-      <div ref={root}>
-        <div
-          className={
-            mode === 'listen' ? 'slide-player__interaction-body' : undefined
-          }
-        >
-          <div className='custom-variable-container'>
-            <div data-slot='input-group'>
-              <textarea
-                key={fieldKey}
-                data-slot='input-group-control'
-                defaultValue='private draft'
-                readOnly={readonly}
-              />
-            </div>
-          </div>
-        </div>
-        <LessonAnswerDictation
-          root={root}
-          mode={mode}
-          target={{
-            shifuBid: 'private-course',
-            outlineBid: 'private-lesson',
-            elementBid: 'private-element',
-            preview,
-          }}
-          uploading={false}
-          attachments={draftImages}
+      <div key={fieldKey}>
+        <textarea
+          ref={field}
+          value={value}
+          readOnly={readonly}
+          onChange={event => setValue(event.target.value)}
         />
+        {!readonly && (
+          <LessonAnswerDictation
+            mode={mode}
+            target={{
+              shifuBid: 'private-course',
+              outlineBid: 'private-lesson',
+              elementBid: 'private-element',
+              preview,
+            }}
+            value={value}
+            insertText={insertText ?? insert}
+            disabled={disabled}
+            attachments={draftImages}
+          />
+        )}
       </div>
     </DictationAvailability>
   );
@@ -250,9 +253,10 @@ it.each([{ enabled: false }, { readonly: true }])(
 
 it.each([
   { fieldKey: 'replacement' },
+  { disabled: true },
   { draftImages: ['/private-new-image.png'] },
 ])(
-  'discards a pending transcript after replacement of the input or attachments',
+  'discards a pending transcript when the input or attachments change %j',
   async props => {
     let signal: AbortSignal | undefined;
     let finish!: (result: { text: string }) => void;
@@ -283,3 +287,44 @@ it.each([
     ]);
   },
 );
+
+it('uses the original editing action and treats a rejected insertion as cancellation', async () => {
+  const original = jest.fn(() => false);
+  const next = jest.fn(() => true);
+  jest.mocked(transcribeInput).mockResolvedValue({ text: 'spoken' });
+  const { rerender } = render(<EditableAnswer insertText={original} />);
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox');
+  field.setSelectionRange(7, 8);
+  const input = jest.fn();
+  field.addEventListener('input', input);
+  await startSpeech();
+  rerender(<EditableAnswer insertText={next} />);
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: stopName })),
+  );
+  expect(original).toHaveBeenCalledWith(' spoken ');
+  expect(next).not.toHaveBeenCalled();
+  expect(input).not.toHaveBeenCalled();
+  expect(field).toHaveValue('private draft');
+  expect(mockTrackEvent.mock.calls).toEqual([
+    ['learner_answer_dictation_attempt', { mode: 'read' }],
+    [
+      'learner_answer_dictation_result',
+      { mode: 'read', action: 'stop', outcome: 'cancelled' },
+    ],
+  ]);
+});
+
+it('stops recording immediately on a new typed edit', async () => {
+  render(<EditableAnswer />);
+  await startSpeech();
+  const field = screen.getByRole('textbox');
+  fireEvent.change(field, { target: { value: 'New draft' } });
+  expect(screen.getByRole('button', { name: micName })).toBeEnabled();
+  expect(field).toHaveValue('New draft');
+  expect(transcribeInput).not.toHaveBeenCalled();
+  expect(mockTrackEvent).toHaveBeenLastCalledWith(
+    'learner_answer_dictation_result',
+    { mode: 'read', action: 'none', outcome: 'cancelled' },
+  );
+});

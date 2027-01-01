@@ -35,14 +35,15 @@ identity boundaries and triggers stay unchanged for the expanded population.
 Six regression cases demonstrated the original failures. With a site model,
 the learner course and history GETs now execute the same SELECTs as a site
 without a model. Both avoid Redis probes. Quota admission remains atomic.
-The two dictation browser suites passed all 39 cases, including submitting
-sibling answers one at a time across a reload. Fourteen migration checks
-passed against disposable MySQL and offline SQL.
+The two dictation browser suites passed all 40 cases, including preserving
+a moved selection and submitting sibling answers one at a time across a reload.
+Fourteen migration checks passed against disposable MySQL and offline SQL.
 
 ## Context and Orientation
 
-The API owns model binding, lesson access, quota and metering. The learner web
-app inserts drafts. MarkdownFlow handles submission and remains pinned.
+The API owns model binding, lesson access, quota and metering. The learner
+app passes the transcript to the active MarkdownFlow input. The renderer
+owns the answer draft, selection replacement and submission.
 
 ## Plan of Work
 

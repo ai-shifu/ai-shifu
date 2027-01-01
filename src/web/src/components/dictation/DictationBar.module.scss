@@ -32,9 +32,9 @@
 // intact for the first paint after cancellation or an edit.
 .frame:has(.mic) textarea:placeholder-shown,
 .frame > [inert] textarea,
-:global([data-slot='input-group']):has(> .answerControls)
+:global([data-slot='input-group']):has(.answerControls)
   textarea:placeholder-shown,
-:global([data-slot='input-group']):has(> .answerControls[data-recording])
+:global([data-slot='input-group']):has(.answerControls[data-recording])
   textarea {
   max-height: calc(1lh + 12px);
   overflow-y: hidden;
@@ -117,19 +117,14 @@
   }
 }
 
-// Leave the renderer's border, authored width and attachment row in place.
-:global([data-slot='input-group']):has(> .answerControls) {
+// Keep the input row mounted and leave the attachment previews visible.
+:global([data-slot='input-group']):has(.answerControls[data-recording]) {
   position: relative;
-
-  textarea {
-    padding-inline-end: 40px !important;
-  }
 }
 
-// Keep attachment previews visible above the bar, with editing disabled.
-.frame > [inert] > :first-child > *,
-:global([data-slot='input-group']):has(> .answerControls[data-recording])
-  > :not(.answerControls) {
+:global([data-slot='input-group']):has(.answerControls[data-recording])
+  > :not(.answerControls),
+.frame > [inert] > :first-child > * {
   visibility: hidden;
 
   a > img {
@@ -139,33 +134,17 @@
 }
 
 .answerControls {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-
-  > .mic,
-  > .bar {
-    pointer-events: auto;
-    position: absolute;
-    inset-block-end: 0;
-  }
-
-  > .mic {
-    inset-inline-end: 38px;
-  }
+  display: flex;
+  flex: none;
+  align-self: flex-end;
+  visibility: visible;
 
   > .bar {
-    inset-inline: 0;
+    inset: auto 0 0;
   }
 }
 
-:global(.multi-select-input-row) {
-  .answerControls > .mic {
-    inset-inline-end: 3px;
-  }
-
-  &:has(.answerControls[data-recording])
-    :global(.multi-select-confirm-wrapper) {
-    visibility: hidden;
-  }
+:global(.multi-select-input-row):has(.answerControls[data-recording])
+  :global(.multi-select-confirm-wrapper) {
+  visibility: hidden;
 }

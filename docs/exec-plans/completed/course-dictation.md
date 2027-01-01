@@ -47,12 +47,16 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - The Live Ask capture worklet already converts microphone samples to 16 kHz
   mono PCM. Dictation drains its final partial frame, releases capture before
   upload and treats a stale transcript as a discarded draft edit.
-- MarkdownFlow has no action slot in its answer input. The answer control
-  mounts in the existing input group and dispatches an input event.
-  Listen binds the answer by the player's reported block because
+- MarkdownFlow now exposes the same input action in reading and listening
+  modes. Listen binds the answer by the player's reported block because
   loading a marker sequence can reset the playback index.
 
 ## Decision Log
+
+- 2027-01-01 UTC. Use the renderer's `renderInputActions` hook for each
+  editable answer. Keep the `insertText` callback from the start of capture
+  so the renderer can reject an outdated draft. Discard the result if the
+  selection moves. The learner remains in control of submission.
 
 - 2027-01-01 UTC. Route transcription through the same API proxy as image
   uploads. Keep login, body limits, private responses and access checks in
@@ -64,9 +68,7 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 
 - 2026-12-30 UTC. Limit dictation to inserting text at the current selection.
   The existing composer owns submission, choices, attachments and question
-  targeting. The pinned answer renderer offers no custom action slot, so
-  its adapter adds a microphone beside the mounted textarea and reports an
-  input event. It never invokes a submit handler or activates a button.
+  targeting. Dictation never invokes a submit handler or activates a button.
 
 ## Outcomes & Retrospective
 

@@ -683,6 +683,41 @@ test('the answer microphone yields to a pending Live voice session', async ({
 test.describe('Submitting answers on a phone', () => {
   test.use(layouts.phone);
 
+  test('keeps a new selection when a transcript arrives late', async ({
+    page,
+  }) => {
+    const held = heldTranscript();
+    const { draft, mic, stop, uploads, answers } = await openAnswer(
+      page,
+      'read',
+      {
+        transcribe: held.transcribe,
+      },
+    );
+    await draft.fill('Keep my answer');
+    await draft.evaluate((field: HTMLTextAreaElement) =>
+      field.setSelectionRange(0, 4),
+    );
+    await mic.tap();
+    await expect(stop).toBeEnabled();
+    await page.waitForTimeout(500);
+    await stop.tap();
+    await expect.poll(() => uploads.length).toBe(1);
+    await draft.evaluate((field: HTMLTextAreaElement) =>
+      field.setSelectionRange(8, 14),
+    );
+    await held.respond();
+    await expect(mic).toBeVisible();
+    await expect(draft).toHaveValue('Keep my answer');
+    expect(
+      await draft.evaluate((field: HTMLTextAreaElement) => [
+        field.selectionStart,
+        field.selectionEnd,
+      ]),
+    ).toEqual([8, 14]);
+    expect(answers).toEqual([]);
+  });
+
   test('dictates and submits siblings one at a time across a reload', async ({
     page,
   }) => {

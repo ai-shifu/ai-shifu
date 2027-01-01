@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { transcribeInput, type DictationTarget } from '@/api/learning';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
@@ -41,20 +35,20 @@ function joinWords(left: string, right: string) {
 
 export function useDictation({
   enabled,
-  container,
+  getField,
   mode,
   target,
   value: controlledValue,
   draftRevision,
-  onText,
+  applyEdit,
 }: {
   enabled: boolean;
-  container: RefObject<HTMLElement | null>;
+  getField: () => HTMLTextAreaElement | null | undefined;
   mode: 'text' | 'live_voice' | 'read' | 'listen';
   target: DictationTarget;
-  value?: string;
+  value: string;
   draftRevision?: unknown;
-  onText: (text: string) => void;
+  applyEdit: (edit: { draft: string; replacement: string }) => boolean | void;
 }) {
   const { t } = useTranslation();
   const onUnavailable = useDictationRejectionHandler();
@@ -65,10 +59,6 @@ export function useDictation({
   const [phase, setPhase] = useState<Phase>('idle');
   const current = useRef<Attempt | null>(null);
   const levels = useRef<number[]>([]);
-  const deliver = useRef(onText);
-  useLayoutEffect(() => {
-    deliver.current = onText;
-  });
   const cancel = useCallback(() => current.current?.cancel(), []);
   const active = phase !== 'idle';
   useLayoutEffect(() => {
@@ -100,6 +90,7 @@ export function useDictation({
 
   // Restore the selection without focusing the field or opening a mobile keyboard.
   const selection = useRef<{
+    field: HTMLTextAreaElement;
     value: string;
     from: number;
     to: number;
@@ -109,8 +100,8 @@ export function useDictation({
     if (active || !selection.current) return;
     const range = selection.current;
     selection.current = null;
-    const field = container.current?.querySelector('textarea');
-    if (!enabled || !field || field.value !== range.value) return;
+    const { field } = range;
+    if (!enabled || !field.isConnected || field.value !== range.value) return;
     const restore = () =>
       field.setSelectionRange(range.from, range.to, range.direction);
     restore();
@@ -127,16 +118,17 @@ export function useDictation({
       }
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, container, enabled, controlledValue]);
+  }, [active, enabled, controlledValue]);
 
   const start = async () => {
     if (!enabled || current.current || document.hidden) return;
-    const field = container.current?.querySelector('textarea');
+    const field = getField();
     if (!field || field.disabled || field.readOnly) return;
-    const value = controlledValue ?? field.value;
+    const value = field.value;
     const from = field.selectionStart;
     const to = field.selectionEnd;
     selection.current = {
+      field,
       value,
       from,
       to,
@@ -244,14 +236,26 @@ export function useDictation({
         const text = result.text.trim();
         if (!text) return end('cancelled');
         const prefix = joinWords(value.slice(0, from), text);
-        const draft = joinWords(prefix, value.slice(to));
+        const suffix = value.slice(to);
+        const draft = joinWords(prefix, suffix);
+        const replacement = draft.slice(from, draft.length - suffix.length);
+        // Keep the action captured at Start. A newer action would accept a
+        // late result against a different question, choice or attachment.
+        if (
+          field.selectionStart !== from ||
+          field.selectionEnd !== to ||
+          applyEdit({ draft, replacement }) === false
+        ) {
+          selection.current = null;
+          return end('cancelled');
+        }
         selection.current = {
+          field,
           value: draft,
           from: prefix.length,
           to: prefix.length,
         };
         end('success');
-        deliver.current(draft);
       } catch (error) {
         end('failed', error);
       }
