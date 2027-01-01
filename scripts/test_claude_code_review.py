@@ -49,7 +49,7 @@ class ClaudeReviewTests(unittest.TestCase):
         )
 
     def test_review_uses_the_base_checkout_and_the_requested_pr(self) -> None:
-        checkout, action = self.review["steps"][-2:]
+        checkout, action = self.review["steps"][1:3]
         assert "ref" not in checkout["with"]
         inputs = action["with"]
         assert "allowed_non_write_users" not in inputs
@@ -90,6 +90,84 @@ class ClaudeReviewTests(unittest.TestCase):
         assert not self.authorize("admin", draft=True)
         assert not self.authorize("admin", head={"repo": {"id": 1}})
         assert not self.authorize("admin", head={"repo": None})
+
+    def test_summary_names_refused_calls_without_printing_results(self) -> None:
+        post = "mcp__github_inline_comment__create_inline_comment"
+        command = "git diff\n::error::injected ##[error]injected"
+        messages = [
+            {"type": "system", "subtype": "init"},
+            {
+                "type": "assistant",
+                "message": {
+                    "content": [
+                        {"type": "text", "text": "model text"},
+                        {"type": "tool_use", "name": "Bash", "input": {}},
+                        {"type": "tool_use", "name": post, "input": {}},
+                    ]
+                },
+            },
+            {
+                "type": "user",
+                "message": {
+                    "content": [{"type": "tool_result", "content": "file text"}]
+                },
+            },
+            {
+                "type": "result",
+                "result": "final text",
+                "permission_denials": [
+                    {"tool_name": "Bash", "tool_input": {"command": command}},
+                    {"tool_name": "Read", "tool_input": {"file_path": "x" * 999}},
+                ],
+            },
+        ]
+        output = self.summarize(messages)
+        # The runner reads ::command:: at a line start and ##[command] anywhere.
+        assert "##[" not in output
+        assert all(line.startswith("{") for line in output.splitlines())
+        summary, bash, read = [json.loads(line) for line in output.splitlines()]
+        assert summary == {
+            "tool_calls": {"Bash": 1, post: 1},
+            "inline_comment_calls": 1,
+        }
+        assert bash["denied"] == "Bash"
+        assert json.loads(bash["input"]) == {"command": command}
+        assert read["denied"] == "Read"
+        assert len(read["input"]) == 300
+        for hidden in ("model text", "file text", "final text"):
+            assert hidden not in output
+
+    def test_summary_accepts_a_run_without_tools_or_refusals(self) -> None:
+        output = self.summarize([{"type": "result", "permission_denials": []}])
+        assert json.loads(output) == {"tool_calls": {}, "inline_comment_calls": 0}
+
+    def test_summary_cannot_change_the_review_outcome(self) -> None:
+        step = self.review["steps"][-1]
+        assert step["continue-on-error"] is True
+        assert step["if"] == "always() && steps.claude.outputs.execution_file != ''"
+        assert self.review["steps"][2]["id"] == "claude"
+
+    def summarize(self, messages: list[dict[str, object]]) -> str:
+        """Run the real summary step on a local execution file."""
+        with tempfile.TemporaryDirectory() as directory:
+            execution_file = Path(directory) / "execution.json"
+            execution_file.write_text(json.dumps(messages))
+            return subprocess.run(
+                [
+                    "bash",
+                    "-euo",
+                    "pipefail",
+                    "-c",
+                    self.review["steps"][-1]["run"],
+                ],
+                env={
+                    "PATH": os.environ["PATH"],
+                    "EXECUTION_FILE": execution_file.as_posix(),
+                },
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
 
     def authorize(
         self,
