@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import pytest
 from flaskr.dao import db
-from flaskr.service.common.models import AppError
+from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.referral import admin, campaign_admin
 from flaskr.service.referral.consts import (
     REFERRAL_ABNORMAL_STATUS_NORMAL,
@@ -28,10 +28,8 @@ from flaskr.service.referral.models import (
 )
 from flaskr.util.datetime import now_utc
 
-from tests.service.referral.test_referral_campaign_admin import (
-    _payload,
-    _seed_plan_product,
-)
+from tests.service.referral.campaign_payloads import campaign_payload
+from tests.service.referral.test_referral_campaign_admin import _seed_plan_product
 from tests.service.referral.test_referral_service import _seed_campaign
 
 
@@ -201,7 +199,6 @@ def test_missing_operator_relation_is_rejected(
         {"invitee_eligibility": "[]"},
         {"invitee_eligibility": 1},
         {"reward_product_code": "missing"},
-        {"starts_at": "2000-01-01", "ends_at": "2000-02-01", "enabled": "yes"},
     ],
 )
 def test_invalid_campaign_fields_leave_no_campaign_or_rule(
@@ -210,8 +207,43 @@ def test_invalid_campaign_fields_leave_no_campaign_or_rule(
     _seed_plan_product()
     with pytest.raises(AppError):
         campaign_admin.create_operator_referral_campaign(
-            referral_app, operator_user_bid="operator", payload=_payload(**overrides)
+            referral_app,
+            operator_user_bid="operator",
+            payload=campaign_payload(**overrides),
         )
+    assert ReferralCampaign.query.count() == 0
+    assert ReferralCampaignRewardRule.query.count() == 0
+
+
+@pytest.mark.parametrize(
+    ("start_days", "end_days"),
+    [
+        pytest.param(2, 1, id="reversed"),
+        pytest.param(1, 1, id="empty"),
+        pytest.param(-2, -1, id="expired"),
+        pytest.param(-1, 0, id="ends-now"),
+    ],
+)
+def test_rejects_invalid_enabled_campaign_windows(
+    referral_app: object,
+    monkeypatch: pytest.MonkeyPatch,
+    start_days: int,
+    end_days: int,
+) -> None:
+    _seed_plan_product()
+    now = now_utc().replace(microsecond=0)
+    monkeypatch.setattr(campaign_admin, "now_utc", lambda: now)
+    # Keep both ordering cases in the future so expiry cannot mask them.
+    payload = campaign_payload(
+        enabled="yes",
+        starts_at=(now + timedelta(days=start_days)).isoformat(),
+        ends_at=(now + timedelta(days=end_days)).isoformat(),
+    )
+    with pytest.raises(AppError) as exc_info:
+        campaign_admin.create_operator_referral_campaign(
+            referral_app, operator_user_bid="operator", payload=payload
+        )
+    assert exc_info.value.code == ERROR_CODE["server.common.paramsError"]
     assert ReferralCampaign.query.count() == 0
     assert ReferralCampaignRewardRule.query.count() == 0
 
@@ -223,7 +255,7 @@ def test_campaign_normalizes_json_boolean_and_unlimited_reward_policy(
     result = campaign_admin.create_operator_referral_campaign(
         referral_app,
         operator_user_bid="operator",
-        payload=_payload(
+        payload=campaign_payload(
             enabled="no",
             starts_at="",
             ends_at=None,
@@ -336,7 +368,7 @@ def test_campaign_edits_persist_operator_and_preserve_existing_metadata(
 ) -> None:
     _seed_plan_product()
     created = campaign_admin.create_operator_referral_campaign(
-        referral_app, operator_user_bid="first", payload=_payload()
+        referral_app, operator_user_bid="first", payload=campaign_payload()
     )
     bid = created["campaign_bid"]
     campaign = ReferralCampaign.query.filter_by(campaign_bid=bid).one()
@@ -348,7 +380,7 @@ def test_campaign_edits_persist_operator_and_preserve_existing_metadata(
                 referral_app,
                 operator_user_bid=" editor ",
                 campaign_bid=bid,
-                payload=_payload(campaign_name="Edited"),
+                payload=campaign_payload(campaign_name="Edited"),
             )
         else:
             campaign_admin.update_operator_referral_campaign_status(
@@ -383,7 +415,7 @@ def test_campaign_update_rebuilds_missing_rule_and_status_requires_rule(
         referral_app,
         operator_user_bid="operator",
         campaign_bid=bid,
-        payload=_payload(enabled=False),
+        payload=campaign_payload(enabled=False),
     )
     db.session.expire_all()
     assert ReferralCampaignRewardRule.query.filter_by(campaign_bid=bid).count() == 1
@@ -438,7 +470,7 @@ def test_missing_campaign_is_rejected_and_duplicate_rule_does_not_insert_campaig
     created = campaign_admin.create_operator_referral_campaign(
         referral_app,
         operator_user_bid="operator",
-        payload=_payload(),
+        payload=campaign_payload(),
     )
     with pytest.raises(AppError):
         campaign_admin.get_operator_referral_campaign_detail(
@@ -448,7 +480,7 @@ def test_missing_campaign_is_rejected_and_duplicate_rule_does_not_insert_campaig
         campaign_admin.create_operator_referral_campaign(
             referral_app,
             operator_user_bid="operator",
-            payload=_payload(campaign_code="second-campaign"),
+            payload=campaign_payload(campaign_code="second-campaign"),
         )
     assert ReferralCampaign.query.one().campaign_bid == created["campaign_bid"]
     assert ReferralCampaignRewardRule.query.count() == 1

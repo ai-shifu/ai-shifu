@@ -26,6 +26,8 @@ from flaskr.service.referral.models import (
     ReferralInviteReward,
 )
 
+from tests.service.referral.campaign_payloads import campaign_payload
+
 
 @pytest.fixture(autouse=True)
 def _isolate_referral_campaign_tables(app: object) -> object:
@@ -83,30 +85,6 @@ def _seed_plan_product() -> None:
     db.session.commit()
 
 
-def _payload() -> object:
-    return {
-        "campaign_code": "domestic_creator_invite_202606",
-        "campaign_name": "Domestic creator invite",
-        "enabled": True,
-        "starts_at": "2026-06-01T00:00:00",
-        "ends_at": "2026-12-31T23:59:59",
-        "reward_product_code": "creator-plan-monthly-pro",
-        "reward_cycle_count": 1,
-        "reward_credit_amount": "1000",
-        "reward_credit_validity_days": 30,
-        "reward_cap_scope": "per_inviter",
-        "reward_cap_count": 12,
-        "feature_flag_key": "",
-        "invite_route_template": "/invite/{invite_code}",
-        "inviter_eligibility": {"registered_phone_user": True},
-        "invitee_eligibility": {"created_new_phone_user": True},
-        "invitee_benefit_policy": "existing_trial_only",
-        "rules_copy_i18n_key": "module.referral.rules.domesticCreatorInvite",
-        "rule_code": "inviter_monthly_pro_first_12",
-        "priority": 10,
-    }
-
-
 def test_admin_operations_promotions_referral_campaign_routes_round_trip(
     app: object,
     test_client: object,
@@ -116,9 +94,10 @@ def test_admin_operations_promotions_referral_campaign_routes_round_trip(
     with app.app_context():
         _seed_plan_product()
 
+    payload = campaign_payload(feature_flag_key="")
     create_response = test_client.post(
         "/api/shifu/admin/operations/promotions/referral-campaigns",
-        json=_payload(),
+        json=payload,
         headers={"Token": "test-token"},
     )
     create_payload = create_response.get_json(force=True)
@@ -146,7 +125,7 @@ def test_admin_operations_promotions_referral_campaign_routes_round_trip(
 
     update_response = test_client.post(
         f"/api/shifu/admin/operations/promotions/referral-campaigns/{campaign_bid}",
-        json={**_payload(), "campaign_name": "Updated invite", "priority": 20},
+        json={**payload, "campaign_name": "Updated invite", "priority": 20},
         headers={"Token": "test-token"},
     )
     assert update_response.get_json(force=True)["code"] == 0
@@ -170,9 +149,10 @@ def test_admin_operations_referral_campaign_record_routes_are_campaign_scoped(
     with app.app_context():
         _seed_plan_product()
 
+    payload = campaign_payload(feature_flag_key="")
     create_response = test_client.post(
         "/api/shifu/admin/operations/promotions/referral-campaigns",
-        json=_payload(),
+        json=payload,
         headers={"Token": "test-token"},
     )
     campaign_bid = create_response.get_json(force=True)["data"]["campaign_bid"]
