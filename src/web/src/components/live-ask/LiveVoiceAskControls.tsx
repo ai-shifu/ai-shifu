@@ -128,7 +128,10 @@ export const LiveVoiceAskInput = ({
     <div className={styles.composer}>
       {showWaveform && (
         <MicrophoneWaveform
-          className={styles.waveform}
+          className={cn(
+            styles.waveform,
+            !controller.inputActive && styles.quiet,
+          )}
           levels={controller.microphoneLevels}
         />
       )}

@@ -28,6 +28,12 @@
     pointer-events: none;
   }
 
+  @media (prefers-reduced-motion: reduce) {
+    .waveform.quiet {
+      opacity: 0.4;
+    }
+  }
+
   &:has(.draft:focus) .waveform {
     visibility: hidden;
   }

@@ -696,6 +696,17 @@ it('uses the same level for either speaker, stops sampling for reduced motion an
     expect(action.style.getPropertyValue('--voice-level')).toBe('');
     expect(action.style.getPropertyValue('--voice-silence')).toBe('');
     expect(action).toHaveClass('voiceActive');
+    request.mockClear();
+    rerender(composer(controller));
+    const waveform = document.querySelector('[data-microphone-waveform]');
+    expect(waveform).toHaveClass('quiet');
+    rerender(composer({ ...controller, inputActive: true }));
+    expect(waveform).not.toHaveClass('quiet');
+    expect(request).not.toHaveBeenCalled();
+    // Resume the original ring-only test with the microphone muted.
+    rerender(
+      composer({ ...controller, state: 'speaking', microphoneMode: 'muted' }),
+    );
     media.matches = false;
     media.dispatchEvent(new Event('change'));
     tick!(6350);
