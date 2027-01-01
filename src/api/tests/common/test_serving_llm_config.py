@@ -15,10 +15,53 @@ from flaskr.common.config import current_process_requires_serving_llm_config
         (["flask", "run"], False, True),
         (["/usr/bin/flask", "--app", "app.py", "run"], False, True),
         (["python", "-m", "flask", "run"], False, True),
+        # python -m flask rewrites argv[0] to Flask's module file.
+        (
+            [
+                "/venv/lib/python3.12/site-packages/flask/__main__.py",
+                "run",
+            ],
+            False,
+            True,
+        ),
+        (
+            [
+                "/venv/lib/python3.12/site-packages/flask/__main__.py",
+                "--app",
+                "app.py",
+                "run",
+            ],
+            False,
+            True,
+        ),
         (["app.py"], True, True),
         (["flask", "db", "upgrade"], False, False),
         (["flask", "--app", "app.py", "db", "upgrade"], False, False),
+        (["python", "-m", "flask", "db", "upgrade"], False, False),
+        (
+            [
+                "/venv/lib/python3.12/site-packages/flask/__main__.py",
+                "db",
+                "upgrade",
+            ],
+            False,
+            False,
+        ),
         (["flask", "console", "update_demo_shifu"], False, False),
+        (
+            [
+                "/venv/lib/python3.12/site-packages/flask/__main__.py",
+                "console",
+                "update_demo_shifu",
+            ],
+            False,
+            False,
+        ),
+        (
+            ["/venv/lib/python3.12/site-packages/otherpkg/__main__.py", "run"],
+            False,
+            False,
+        ),
         (["python", "scripts/repair_dev_migration_state.py"], False, False),
         (
             ["python", "-m", "celery", "-A", "celery_app:celery_app", "worker"],

@@ -2408,13 +2408,22 @@ def _cli_tokens(argv: Sequence[str]) -> list[str]:
     return tokens
 
 
+def _is_flask_cli_launcher(launcher: str) -> bool:
+    """Return whether argv[0] is the Flask console script or module file."""
+    path = Path(launcher)
+    name = path.name.lower()
+    if name in {"flask", "flask.exe"} or name.startswith("flask"):
+        return True
+    # python -m flask sets argv[0] to flask/__main__.py, not "flask".
+    return name == "__main__.py" and path.parent.name.lower() == "flask"
+
+
 def _flask_cli_command(argv: Sequence[str]) -> str | None:
     """Return the Flask CLI command name, or None when this is not Flask."""
     tokens = _cli_tokens(argv)
     if not tokens:
         return None
-    launcher = Path(tokens[0]).name.lower()
-    if launcher not in {"flask", "flask.exe"} and not launcher.startswith("flask"):
+    if not _is_flask_cli_launcher(tokens[0]):
         return None
     index = 1
     while index < len(tokens):
