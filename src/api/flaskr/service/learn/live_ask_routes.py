@@ -49,7 +49,7 @@ from flaskr.service.learn.gemini_live_token import (
     mint_gemini_live_ephemeral_token,
 )
 from flaskr.service.learn.learn_dtos import LearnOutlineItemInfoDTO, OutlineType
-from flaskr.service.learn.learn_funcs import get_outline_item_tree
+from flaskr.service.learn.learn_funcs import load_outline_item_tree_access
 from flaskr.service.learn.live_ask_admission import (
     AdmissionRequest,
     AdmissionResult,
@@ -218,15 +218,14 @@ def _require_course_access(
 ) -> None:
     if preview_mode:
         require_shifu_preview_permission(app, user_bid, shifu_bid)
-    tree = get_outline_item_tree(app, shifu_bid, user_bid, preview_mode)
-    item = _find_outline_item(list(tree.outline_items or []), outline_bid)
+    access = load_outline_item_tree_access(app, shifu_bid, user_bid, preview_mode)
+    item = _find_outline_item(list(access.tree.outline_items or []), outline_bid)
     if item is None:
         raise_error("server.shifu.lessonNotFoundInCourse")
-    if (
-        not preview_mode
-        and not item.is_paid
-        and item.type not in {OutlineType.TRIAL, OutlineType.GUEST}
-    ):
+    if not access.can_access_normal_lessons and item.type not in {
+        OutlineType.TRIAL,
+        OutlineType.GUEST,
+    }:
         raise_error("server.order.courseNotPaid")
 
 
