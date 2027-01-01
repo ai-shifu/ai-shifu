@@ -180,11 +180,16 @@ test.describe('agent-first smoke harness', () => {
       },
     );
 
-    const learnerBootstrap = waitForLearnerBootstrap(page, courseId);
-    await page.goto(coursePath);
-    for (const response of await learnerBootstrap) {
-      expect((await response.json()).code).toBe(0);
-    }
+    // The stored mode can appear before the preview access check finishes.
+    // Keep the page alive for all intercepted bootstrap requests on both visits.
+    const openCourse = async () => {
+      const learnerBootstrap = waitForLearnerBootstrap(page, courseId);
+      await page.goto(coursePath);
+      for (const response of await learnerBootstrap) {
+        expect((await response.json()).code).toBe(0);
+      }
+    };
+    await openCourse();
     const read = page.getByRole('radio', { name: /^(Read|阅读)$/ });
     const listen = page.getByRole('radio', { name: /^(Listen|听课)$/ });
     await expect(read).toBeChecked();
@@ -200,7 +205,7 @@ test.describe('agent-first smoke harness', () => {
       .poll(() => page.evaluate(key => localStorage.getItem(key), storageKey))
       .toBe('listen');
 
-    await page.goto(coursePath);
+    await openCourse();
     await expect(listen).toBeChecked();
   });
 });
