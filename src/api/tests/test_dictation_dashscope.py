@@ -33,15 +33,57 @@ def start_model(**settings: object) -> ResolvedDictationModel | None:
     app.config.update(
         DICTATION_MODEL_ID="dashscope/qwen-audio-3.1-asr-flash",
         DASHSCOPE_API_KEY="dashscope-test-key",
-        DASHSCOPE_WORKSPACE_ID="beijing-test",
-        DASHSCOPE_API_BASE="https://text.invalid/v1",
     )
     app.config.update(settings)
     register_dictation(app)
     return get_dictation_model(app)
 
 
+@pytest.mark.parametrize(
+    ("settings", "expected_host"),
+    [
+        ({}, "dashscope.aliyuncs.com"),
+        ({"DASHSCOPE_API_BASE": "   "}, "dashscope.aliyuncs.com"),
+        (
+            {"DASHSCOPE_API_BASE": "https://dashscope.aliyuncs.com/compatible-mode/v1"},
+            "dashscope.aliyuncs.com",
+        ),
+        (
+            {"DASHSCOPE_API_BASE": "https://dashscope-intl.aliyuncs.com/api/v1/"},
+            "dashscope-intl.aliyuncs.com",
+        ),
+        (
+            {
+                "DASHSCOPE_API_BASE": "https://beijing-test.cn-beijing.maas.aliyuncs.com/compatible-mode/v1/"
+            },
+            "beijing-test.cn-beijing.maas.aliyuncs.com",
+        ),
+        (
+            {"DASHSCOPE_API_BASE": "https://dashscope.aliyuncs.com/apps/anthropic"},
+            "dashscope.aliyuncs.com",
+        ),
+        (
+            {"DASHSCOPE_API_BASE": "https://test.ap-southeast-1.maas.aliyuncs.com:443"},
+            "test.ap-southeast-1.maas.aliyuncs.com",
+        ),
+        (
+            {
+                "QWEN_API_URL": "https://test.eu-central-1.maas.aliyuncs.com/compatible-mode/v1"
+            },
+            "test.eu-central-1.maas.aliyuncs.com",
+        ),
+        (
+            {
+                "DASHSCOPE_API_BASE": "https://dashscope-intl.aliyuncs.com/",
+                "QWEN_API_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            },
+            "dashscope-intl.aliyuncs.com",
+        ),
+    ],
+)
 def test_configured_qwen_model_sends_one_wav_and_returns_the_full_transcript(
+    settings: dict[str, str],
+    expected_host: str,
     recording: bytes,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -74,7 +116,8 @@ def test_configured_qwen_model_sends_one_wav_and_returns_the_full_transcript(
         )
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
-    selected = start_model()
+    selected = start_model(**settings)
+    assert selected is not None
     assert selected.provider == "dashscope"
     assert requests == []
     with caplog.at_level(logging.DEBUG):
@@ -90,10 +133,10 @@ def test_configured_qwen_model_sends_one_wav_and_returns_the_full_transcript(
 
     (request,) = requests
     assert request.url == (
-        "https://beijing-test.cn-beijing.maas.aliyuncs.com"
-        "/api/v1/services/aigc/multimodal-generation/generation"
+        f"https://{expected_host}/api/v1/services/aigc/multimodal-generation/generation"
     )
     assert request.method == "POST"
+    assert "X-DashScope-Workspace" not in request.headers
     assert request.headers["Authorization"] == "Bearer dashscope-test-key"
     assert request.headers["X-DashScope-SSE"] == "disable"
     assert request.extensions["timeout"] == dict.fromkeys(
@@ -116,7 +159,7 @@ def test_configured_qwen_model_sends_one_wav_and_returns_the_full_transcript(
         "private-vendor-response-header",
         "private-vendor-model",
         "The first sentence.",
-        "beijing-test",
+        expected_host,
     ):
         assert private not in caplog.text
 
@@ -143,7 +186,7 @@ def test_qwen_no_words_is_an_empty_transcript(
     assert start_model().transcribe(recording, 30) == TranscriptionResult(
         "", TranscriptionUsage(input_tokens=0, audio_duration_ms=0)
     )
-    assert calls == ["beijing-test.cn-beijing.maas.aliyuncs.com"]
+    assert calls == ["dashscope.aliyuncs.com"]
 
 
 @pytest.mark.parametrize(
@@ -197,8 +240,8 @@ def test_dashscope_status_failures_are_sanitized_and_never_replayed(
     assert raised.value.__cause__ is None
     assert raised.value.__context__ is None
     assert "private-" not in caplog.text
-    assert "beijing-test" not in caplog.text
-    assert calls == ["beijing-test.cn-beijing.maas.aliyuncs.com"]
+    assert "dashscope.aliyuncs.com" not in caplog.text
+    assert calls == ["dashscope.aliyuncs.com"]
 
 
 @pytest.mark.parametrize(
@@ -234,7 +277,7 @@ def test_dashscope_malformed_success_is_a_failure_and_retains_reported_usage(
         start_model().transcribe(recording, 30)
     assert raised.value.usage == usage
     assert raised.value.__context__ is None
-    assert calls == ["beijing-test.cn-beijing.maas.aliyuncs.com"]
+    assert calls == ["dashscope.aliyuncs.com"]
 
 
 @pytest.mark.parametrize(
@@ -266,7 +309,7 @@ def test_dashscope_transport_failure_is_sanitized_and_never_replayed(
     assert str(raised.value) == category
     assert raised.value.usage is None
     assert raised.value.__context__ is None
-    assert requests == ["beijing-test.cn-beijing.maas.aliyuncs.com"]
+    assert requests == ["dashscope.aliyuncs.com"]
 
 
 @pytest.mark.parametrize(
@@ -275,14 +318,26 @@ def test_dashscope_transport_failure_is_sanitized_and_never_replayed(
         {"DASHSCOPE_API_KEY": ""},
         {"DASHSCOPE_API_KEY": "malformed\nkey"},
         {"DASHSCOPE_API_KEY": "contains space"},
-        {"DASHSCOPE_WORKSPACE_ID": ""},
-        {"DASHSCOPE_WORKSPACE_ID": "https://workspace.invalid"},
-        {"DASHSCOPE_WORKSPACE_ID": "workspace.invalid"},
-        {"DASHSCOPE_WORKSPACE_ID": "workspace/path"},
-        {"DASHSCOPE_WORKSPACE_ID": "workspace:443"},
-        {"DASHSCOPE_WORKSPACE_ID": "-workspace"},
-        {"DASHSCOPE_WORKSPACE_ID": "workspace-"},
-        {"DASHSCOPE_WORKSPACE_ID": "w" * 64},
+        {"QWEN_API_URL": "https://["},
+        {"DASHSCOPE_API_BASE": "http://dashscope.aliyuncs.com/compatible-mode/v1"},
+        {"DASHSCOPE_API_BASE": "dashscope.aliyuncs.com"},
+        {"DASHSCOPE_API_BASE": "https://dashscope.aliyuncs.com:8443"},
+        {"DASHSCOPE_API_BASE": "https://user:pass@dashscope.aliyuncs.com"},
+        {"DASHSCOPE_API_BASE": "https://dashscope.aliyuncs.com/api/v1?token=x"},
+        {"DASHSCOPE_API_BASE": "https://dashscope.aliyuncs.com/#fragment"},
+        {
+            "DASHSCOPE_API_BASE": "https://dashscope.aliyuncs.com/tenant/compatible-mode/v1"
+        },
+        {
+            "DASHSCOPE_API_BASE": "https://text.invalid/compatible-mode/v1",
+            "QWEN_API_URL": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+        },
+        {"DASHSCOPE_API_BASE": "https://dashscope.aliyuncs.com.invalid"},
+        {"DASHSCOPE_API_BASE": "https://test.cn-beijing.maas.aliyuncs.com.invalid"},
+        {"DASHSCOPE_API_BASE": "https://-workspace.cn-beijing.maas.aliyuncs.com"},
+        {"DASHSCOPE_API_BASE": "https://workspace..maas.aliyuncs.com"},
+        {"DASHSCOPE_API_BASE": "https://token-plan.cn-beijing.maas.aliyuncs.com"},
+        {"DASHSCOPE_API_BASE": "https://" + "w" * 64 + ".cn-beijing.maas.aliyuncs.com"},
     ],
 )
 def test_unusable_dashscope_binding_does_not_invoke_or_fall_back(
@@ -300,6 +355,7 @@ def test_dashscope_model_can_be_replaced_by_configuration_alone(
         _transport: httpx.AsyncHTTPTransport, request: httpx.Request
     ) -> httpx.Response:
         models.append(json.loads(request.content)["model"])
+        assert request.url.host == "dashscope.aliyuncs.com"
         return httpx.Response(
             200,
             json={
@@ -311,16 +367,14 @@ def test_dashscope_model_can_be_replaced_by_configuration_alone(
 
     monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", exchange)
     for selected in (
-        start_model(),
-        start_model(
-            DICTATION_MODEL_ID="dashscope/compatible/replacement",
-        ),
+        start_model(DICTATION_MODEL_ID="dashscope/qwen-audio-3.0-asr-flash"),
+        start_model(DICTATION_MODEL_ID="dashscope/compatible/replacement"),
     ):
         assert selected.provider == "dashscope"
         assert selected.transcribe(recording, 30) == TranscriptionResult(
             "Another transcript."
         )
-    assert models == ["qwen-audio-3.1-asr-flash", "compatible/replacement"]
+    assert models == ["qwen-audio-3.0-asr-flash", "compatible/replacement"]
 
 
 def test_qwen_audio_four_returns_the_top_level_transcript(
@@ -348,4 +402,5 @@ def test_qwen_audio_four_returns_the_top_level_transcript(
     )
     (request,) = requests
     assert json.loads(request.content)["model"] == "qwen-audio-4-asr"
+    assert request.url.host == "dashscope.aliyuncs.com"
     assert request.url.path.endswith("/multimodal-generation/generation")

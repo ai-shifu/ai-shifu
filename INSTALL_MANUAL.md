@@ -488,11 +488,12 @@ one transcription model for the site in `docker/.env` (Compose) or
 `src/api/.env` (manual installation). Dictation needs Redis and a secure
 browser context (HTTPS or localhost).
 
-For Alibaba Cloud, use the Beijing workspace ID and its `DASHSCOPE_API_KEY`.
+For Alibaba Cloud, set `DASHSCOPE_API_KEY`. Dictation defaults to the Beijing
+shared endpoint and reuses [`DASHSCOPE_API_BASE`](docs/references/course-dictation.md#dashscope)
+when configured.
 
 ```dotenv
 DICTATION_MODEL_ID=dashscope/qwen-audio-3.1-asr-flash
-DASHSCOPE_WORKSPACE_ID=your-beijing-workspace-id
 ```
 
 For a [compatible LiteLLM transcription provider](docs/references/course-dictation.md),

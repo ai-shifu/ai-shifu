@@ -2,8 +2,14 @@
 
 import base64
 import re
+from urllib.parse import urlsplit
 
 import httpx
+from litellm.llms.dashscope.common_utils import (
+    DASHSCOPE_DEFAULT_ORIGIN,
+    DASHSCOPE_MULTIMODAL_GENERATION_PATH,
+    resolve_dashscope_endpoints,
+)
 
 from flaskr.common.llm_routing import config_value
 
@@ -16,7 +22,23 @@ from .contracts import (
 )
 from .http import deadline_transcriber, private_http_exchange, status_category
 
-_WORKSPACE_ID = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+_DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_WORKSPACE_HOST = re.compile(rf"{_DNS_LABEL}\.{_DNS_LABEL}\.maas\.aliyuncs\.com")
+
+
+def _speech_url(base: str) -> str | None:
+    # Use the same origin rules as text. A custom text proxy is not
+    # automatically trusted to receive learner recordings.
+    endpoints = resolve_dashscope_endpoints(base or DASHSCOPE_DEFAULT_ORIGIN)
+    if endpoints is None or not base.isprintable():
+        return None
+    origin = urlsplit(endpoints.origin)
+    host = origin.hostname or ""
+    if origin.scheme != "https" or origin.netloc.lower() not in {host, f"{host}:443"}:
+        return None
+    if host.endswith(".maas.aliyuncs.com") and not _WORKSPACE_HOST.fullmatch(host):
+        return None
+    return endpoints.origin + DASHSCOPE_MULTIMODAL_GENERATION_PATH
 
 
 def _reported_usage(value: object) -> TranscriptionUsage | None:
@@ -35,16 +57,15 @@ def _reported_usage(value: object) -> TranscriptionUsage | None:
 
 
 def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
-    """Bind a locally valid key and Beijing workspace to the configured model."""
-    key = config_value("DASHSCOPE_API_KEY", read)
-    workspace = str(read("DASHSCOPE_WORKSPACE_ID") or "").strip()
-    if not re.fullmatch(r"[!-~]+", key) or not _WORKSPACE_ID.fullmatch(workspace):
+    """Bind the native speech path to the deployment's DashScope host."""
+    try:
+        key = config_value("DASHSCOPE_API_KEY", read)
+        url = _speech_url(config_value("DASHSCOPE_API_BASE", read))
+    except ValueError:
+        # Malformed URLs, including legacy QWEN_API_URL, only disable dictation.
         return None
-
-    url = (
-        f"https://{workspace}.cn-beijing.maas.aliyuncs.com"
-        "/api/v1/services/aigc/multimodal-generation/generation"
-    )
+    if not re.fullmatch(r"[!-~]+", key) or url is None:
+        return None
 
     async def exchange(
         wav: bytes, io_timeout: float

@@ -29,9 +29,9 @@ existing written input path. [Spec and acceptance criteria](https://github.com/L
 - The pinned LiteLLM public transcription entry point can generate duration usage
   from the local recording. Its OpenAI SDK transport helper returns reported
   fields before that normalization and runs without LiteLLM payload callbacks.
-- DashScope returns the accumulated transcript in `output.text` and can report
-  token counts alongside audio duration in seconds. Its Beijing speech endpoint
-  uses the workspace ID and has a separate route from the DashScope text API.
+- DashScope returns the transcript in `output.text` or top-level `text` and can
+  report token counts alongside audio duration. Speech and text share the
+  DashScope host and use different API paths.
 
 - The prototype added a migration on a sibling branch of the upstream head.
   Both histories converge through a merge revision before the course settings

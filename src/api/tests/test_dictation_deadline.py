@@ -58,7 +58,6 @@ def test_absolute_deadline_closes_a_response_that_keeps_producing_bytes(
         "OPENAI_API_KEY": "synthetic-key",
         "OPENAI_BASE_URL": "https://speech.invalid/v1",
         "DASHSCOPE_API_KEY": "synthetic-key",
-        "DASHSCOPE_WORKSPACE_ID": "synthetic",
     }
     transcribe = bind(
         config.get,

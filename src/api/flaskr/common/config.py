@@ -652,19 +652,11 @@ Default: "phone".""",
         name="DASHSCOPE_API_BASE",
         default="",
         description=(
-            "Optional DashScope API base URL; blank uses "
-            "https://dashscope.aliyuncs.com/compatible-mode/v1."
+            "Optional DashScope API base URL. Text defaults to "
+            "https://dashscope.aliyuncs.com/compatible-mode/v1. "
+            "Dictation uses the same Alibaba Cloud host with the native speech path."
         ),
         group="llm",
-    ),
-    "DASHSCOPE_WORKSPACE_ID": EnvVar(
-        name="DASHSCOPE_WORKSPACE_ID",
-        default="",
-        description=(
-            "Alibaba Cloud Model Studio Beijing workspace ID for DashScope "
-            "dictation. Use an API key from the same region in DASHSCOPE_API_KEY."
-        ),
-        group="dictation",
     ),
     "VOLCENGINE_API_KEY": EnvVar(
         name="VOLCENGINE_API_KEY",

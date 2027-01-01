@@ -14,7 +14,7 @@ not call the vendor or verify model access.
 
 | Example model ID | Credential and endpoint |
 | --- | --- |
-| `dashscope/qwen-audio-3.1-asr-flash` | `DASHSCOPE_API_KEY` and Beijing `DASHSCOPE_WORKSPACE_ID` for the native [Qwen Audio HTTP API](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api) |
+| `dashscope/qwen-audio-3.1-asr-flash` | `DASHSCOPE_API_KEY` and optional [`DASHSCOPE_API_BASE`](#dashscope) |
 | `openai/gpt-transcribe` | `OPENAI_API_KEY` and optional shared `OPENAI_BASE_URL` supporting multipart WAV at `/audio/transcriptions` |
 | `azure/<deployment>` | `AZURE_API_KEY`, `AZURE_API_BASE` and `AZURE_API_VERSION` |
 | `gemini/gemini-3.5-transcribe` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
@@ -28,6 +28,23 @@ adapter uses the installed version's provider routing, HTTP transformations
 and SDK transport. It requires an HTTPS endpoint, API-key authentication
 and a single request. Streaming, polling jobs, gRPC and cloud identity flows
 are outside this contract. Test each deployment with its own credentials.
+
+### DashScope
+
+With only a Beijing `DASHSCOPE_API_KEY` and the model ID, dictation uses
+`https://dashscope.aliyuncs.com`. To keep a workspace endpoint or select
+another region, set `DASHSCOPE_API_BASE` to the corresponding
+[Alibaba Cloud base URL](https://help.aliyun.com/zh/model-studio/base-url),
+for example `https://<workspace-id>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`.
+This setting also applies to text models. Use a key and model available in
+that region.
+
+Dictation accepts shared and workspace HTTPS endpoints on port 443
+recognized by LiteLLM, including `/compatible-mode/v1`, `/apps/anthropic`
+and `/api/v1` bases. It keeps the host and uses the native
+[Qwen Audio speech path](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api).
+Unsupported addresses, including third-party text proxies, make dictation
+unavailable. Recordings never fall back to another host.
 
 ## Data and usage
 

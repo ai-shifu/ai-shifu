@@ -45,7 +45,6 @@ def test_invalid_model_cannot_enable_dictation(
         app = start_app(
             OPENAI_API_KEY="private-key",
             DASHSCOPE_API_KEY="key",
-            DASHSCOPE_WORKSPACE_ID="test",
             DICTATION_MODEL_ID=identifier,
         )
     assert get_dictation_model(app) is None
