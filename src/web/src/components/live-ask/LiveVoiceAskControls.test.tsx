@@ -357,6 +357,42 @@ it('does not show pause state belonging to another input anchor', () => {
   ).not.toBeInTheDocument();
 });
 
+it('shows microphone levels only for an empty draft during live capture', () => {
+  const voice = mockLiveVoiceController({
+    anchorElementBid: 'anchor',
+    open: true,
+    state: 'listening',
+    microphoneMode: 'live',
+  });
+  const input = (overrides: Partial<typeof voice> = {}, value = '') => (
+    <LiveVoiceAskInput
+      {...inputProps}
+      value={value}
+      controller={{ ...voice, ...overrides }}
+      target={target}
+    />
+  );
+  const { container, rerender } = render(input());
+  const field = screen.getByRole('textbox');
+  const wave = () => container.querySelector('[data-microphone-waveform]');
+  expect(wave()).toHaveAttribute('aria-hidden', 'true');
+  rerender(input({ state: 'speaking' }));
+  expect(wave()).toBeInTheDocument();
+  for (const inactive of [
+    input({}, 'draft'),
+    input({}, ' '),
+    input({ microphoneMode: 'muted' }),
+    input({ paused: true }),
+    input({ microphonePending: true }),
+    input({ state: 'reconnecting' }),
+    input({ anchorElementBid: 'other' }),
+  ]) {
+    rerender(inactive);
+    expect(wave()).toBeNull();
+    expect(screen.getByRole('textbox')).toBe(field);
+  }
+});
+
 it('keeps the same X and teacher ring while toggling only the microphone', () => {
   const controller = mockLiveVoiceController({
     anchorElementBid: 'anchor',

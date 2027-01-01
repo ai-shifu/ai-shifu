@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { ArrowUp, AudioLines, Loader2, Mic, MicOff, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { MicrophoneWaveform } from '@/components/MicrophoneWaveform';
 import { Textarea } from '@/components/ui/Textarea';
 import styles from './LiveVoiceAskControls.module.scss';
 import { cn } from '@/lib/utils';
@@ -109,6 +110,11 @@ export const LiveVoiceAskInput = ({
   const canSend = hasText && ready && !textPending;
   const action = hasText || !ready ? 'send' : inVoice ? 'stop' : 'start';
   const active = action === 'stop' && !pending;
+  const showWaveform =
+    active &&
+    !muted &&
+    !value &&
+    (controller.state === 'listening' || controller.state === 'speaking');
   const ringRef = useVoiceRing(active, controller.readVoiceLevel);
   const busy = action === 'send' ? textPending : pending;
   const label =
@@ -120,6 +126,12 @@ export const LiveVoiceAskInput = ({
 
   return (
     <div className={styles.composer}>
+      {showWaveform && (
+        <MicrophoneWaveform
+          className={styles.waveform}
+          levels={controller.microphoneLevels}
+        />
+      )}
       <Textarea
         minRows={1}
         disabled={!ready}
