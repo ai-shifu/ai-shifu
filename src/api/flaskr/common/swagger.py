@@ -129,6 +129,17 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
         _key_type, value_type = args
         field_schema["type"] = "object"
         field_schema["additionalProperties"] = get_field_schema(value_type)
+    elif origin is typing.Literal:
+        values = list(args)
+        py_type = type(values[0]) if values else str
+        json_type = {
+            str: "string",
+            int: "integer",
+            float: "number",
+            bool: "boolean",
+        }.get(py_type, "string")
+        field_schema["type"] = json_type
+        field_schema["enum"] = values
     elif hasattr(typ, "__annotations__"):
         field_schema["$ref"] = f"#/components/schemas/{typ.__name__}"
     else:
@@ -157,8 +168,16 @@ def register_schema_to_swagger(cls: object) -> object:
     required = []
     comments = parse_comments(cls)
     model_fields = cls.model_fields if issubclass(cls, BaseModel) else {}
-    for name, typ in cls.__annotations__.items():
-        field_schema = get_field_schema(typ, description=comments.get(name, ""))
+    annotations = cls.__annotations__
+    try:
+        resolved_annotations = typing.get_type_hints(cls)
+    except (NameError, TypeError, AttributeError):
+        resolved_annotations = {}
+    for name, typ in annotations.items():
+        field_schema = get_field_schema(
+            resolved_annotations.get(name, typ),
+            description=comments.get(name, ""),
+        )
         properties[name] = field_schema
         field = model_fields.get(name)
         if field is None or field.is_required():
