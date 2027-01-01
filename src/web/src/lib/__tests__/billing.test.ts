@@ -167,6 +167,10 @@ describe('formatBillingCreditBalance', () => {
     expect(formatBillingCreditBalance(5)).toBe('5.00');
     expect(formatBillingCreditBalance(0.25)).toBe('0.25');
     expect(formatBillingCreditBalance(0.0025)).toBe('0.0025');
+    expect(formatBillingCreditBalance(0.996)).toBe('0.996');
+    expect(formatBillingCreditBalance(9.999, 'fr-FR')).toBe('9,999');
+    expect(formatBillingCreditBalance(1.0000000001)).toBe('1.0000000001');
+    expect(formatBillingCreditBalance(0.1 + 0.2)).toBe('0.30');
     expect(formatBillingCreditBalance(1.99)).toBe('1.99');
     expect(formatBillingCreditBalance(10000)).toBe('10,000.00');
     expect(formatBillingCreditBalance(32277.76)).toBe('32,277.76');

@@ -271,11 +271,12 @@ export function formatBillingCreditBalance(
   value: number,
   locale = 'en-US',
 ): string {
-  // Some deployments support more than two decimal places. Never hide a positive balance.
-  if (value > 0 && value < 0.01) {
-    return formatBillingNumber(value, locale, { maximumFractionDigits: 10 });
-  }
-  return formatBillingCreditDetail(value, locale);
+  // The API already quantizes balances to the deployment's credit precision.
+  // Preserve meaningful digits up to the storage scale, including in totals.
+  return formatBillingNumber(value, locale, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 10,
+  });
 }
 
 export function formatBillingCreditAmount(value: number): string {

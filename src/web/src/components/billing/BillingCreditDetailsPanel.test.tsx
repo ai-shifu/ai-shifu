@@ -502,6 +502,34 @@ describe('BillingCreditDetailsPanel', () => {
     ]);
   });
 
+  test('preserves the precision of the total and its available rows', () => {
+    const overview = mockUseBillingOverview().data;
+    mockUseBillingOverview.mockReturnValue({
+      data: {
+        ...overview,
+        wallet: { ...overview.wallet, available_credits: 11.008 },
+        credit_balances: [
+          {
+            category: 'subscription',
+            amount: 10.004,
+            status: 'available',
+            effective_to: '2026-10-12T23:59:00Z',
+          },
+          {
+            category: 'gift',
+            amount: 1.004,
+            status: 'available',
+            effective_to: '2026-08-12T23:59:00Z',
+          },
+        ],
+      },
+    });
+    render(<BillingCreditDetailsPanel />);
+    expect(screen.getByText('11.008')).toBeVisible();
+    expectCreditRows('subscription', [['10.004', '2026-10-13 07:59']]);
+    expectCreditRows('gift', [['1.004', '2026-08-13 07:59']]);
+  });
+
   test.each(['throw', 'reject'])(
     'reports only a loaded breakdown and survives a tracking %s',
     async mode => {
