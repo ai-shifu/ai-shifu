@@ -18,12 +18,16 @@ def test_absolute_deadline_closes_a_response_that_keeps_producing_bytes(
 ) -> None:
     dispatched = []
     closed = []
+    # Leave room for first-use SDK initialization. The response still takes
+    # twice the entire deadline even when dispatch is instantaneous.
+    timeout = 1.0
+    interval = timeout / 10
     chunks = [b" "] * 20 + [b'{"text":"late","output":{"text":"late"}}']
 
     class SyncBody(httpx.SyncByteStream):
         def __iter__(self) -> Iterator[bytes]:
             for chunk in chunks:
-                sleep(0.015)
+                sleep(interval)
                 yield chunk
 
         def close(self) -> None:
@@ -32,7 +36,7 @@ def test_absolute_deadline_closes_a_response_that_keeps_producing_bytes(
     class AsyncBody(httpx.AsyncByteStream):
         async def __aiter__(self) -> AsyncIterator[bytes]:
             for chunk in chunks:
-                await asyncio.sleep(0.015)
+                await asyncio.sleep(interval)
                 yield chunk
 
         async def aclose(self) -> None:
@@ -66,7 +70,7 @@ def test_absolute_deadline_closes_a_response_that_keeps_producing_bytes(
     assert transcribe is not None
 
     with pytest.raises(TranscriptionError, match=r"^timeout$"):
-        transcribe(b"synthetic recording", 0.2)
+        transcribe(b"synthetic recording", timeout)
 
     assert len(dispatched) == 1
     assert closed == [True]
