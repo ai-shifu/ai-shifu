@@ -130,17 +130,17 @@
     "jest-environment-jsdom": {
       "jsdom": "20.0.3"
     },
-    "glob": "14.0.9",
+    "glob": "15.0.21",
     "picomatch@2": "2.3.2",
     "tinyglobby": {
       "picomatch": "4.0.4"
     },
     "minimatch@3": "3.1.4",
     "@typescript-eslint/typescript-estree": {
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.33"
     },
     "test-exclude": {
-      "minimatch": "11.0.13"
+      "minimatch": "11.0.33"
     },
     "rehype-katex": {
       "katex": "0.19.1"
