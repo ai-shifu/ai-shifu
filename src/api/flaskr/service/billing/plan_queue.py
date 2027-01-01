@@ -448,7 +448,6 @@ def _point_subscription_at_queue_head(
             # rules; the boundary still applies it.
             return False
         clear_subscription_preorder_metadata(subscription)
-        subscription.next_product_bid = ""
         subscription.updated_at = now_utc()
         return True
     if pointed_order_bid == _normalize_bid(

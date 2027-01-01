@@ -1518,6 +1518,66 @@ def test_a_plan_change_scheduled_without_an_order_is_applied_at_the_boundary(
     assert subscription.next_product_bid == ""
 
 
+@pytest.mark.parametrize(
+    "origins",
+    [(REFERRAL_REWARD,), (OPERATOR_GRANT,), (CUSTOMER_PREORDER, REFERRAL_REWARD)],
+    ids=["reward", "operator", "purchase-then-reward"],
+)
+def test_a_scheduled_plan_change_survives_the_queue(
+    billing_renewal_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+    origins: tuple[dict[str, object], ...],
+) -> None:
+    """A paid plan gets its full cycle before an older orderless change."""
+    app = billing_renewal_app
+    boundary = now_utc() + timedelta(days=10)
+    _seed_running_plan(product_bid=MONTHLY_PRO, period_end=boundary)
+    subscription = _subscription()
+    subscription.next_product_bid = MONTHLY
+    sync_subscription_lifecycle_events(app, subscription)
+    dao.db.session.commit()
+
+    for index, origin in enumerate(origins):
+        _stack_plan(
+            app,
+            f"bill-waiting-{index}",
+            MONTHLY_PRO,
+            origin,
+            paid_minutes_ago=10 - index,
+        )
+    for index in range(len(origins)):
+        rechain_queued_plan_orders(app, _subscription())
+        dao.db.session.commit()
+        assert _subscription().next_product_bid == MONTHLY_PRO
+        assert (
+            _subscription().metadata_json["preorder_order_bid"]
+            == f"bill-waiting-{index}"
+        )
+        _run_boundary(app, monkeypatch, boundary)
+        dao.db.session.expire_all()
+        boundary = self_managed_cycle_end_after_boundary(boundary)
+        assert _subscription().product_bid == MONTHLY_PRO
+        assert _subscription().current_period_end_at == boundary
+        assert (
+            _grant(f"bill-waiting-{index}").metadata_json["bucket_credit_state"]
+            == "available"
+        )
+        assert CreditWallet.query.one().available_credits == MONTHLY_PRO_CREDITS
+
+    assert load_queued_plan_orders(_subscription()) == []
+    assert _subscription().next_product_bid == MONTHLY
+    assert "preorder_order_bid" not in _subscription().metadata_json
+    _run_boundary(
+        app, monkeypatch, boundary, only=BILLING_RENEWAL_EVENT_TYPE_DOWNGRADE_EFFECTIVE
+    )
+    dao.db.session.expire_all()
+    assert _subscription().product_bid == MONTHLY
+    assert _subscription().next_product_bid == ""
+    assert rechain_queued_plan_orders(app, _subscription()) == []
+    assert _subscription().next_product_bid == ""
+    assert BillingOrder.query.count() == len(origins)
+
+
 def test_a_provider_managed_subscription_has_no_plan_queue(
     billing_renewal_app: Flask,
 ) -> None:

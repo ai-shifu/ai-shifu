@@ -80,7 +80,11 @@ The plan starts when everything the creator already holds has ended.
   plan, the head of the queue, starts: the credits left from the ended period
   expire and the credits of the new plan become available.
 - `bill_subscriptions.next_product_bid` and the `preorder_order_bid` metadata
-  name the head of the queue, whichever entry point placed it.
+  name the head of the queue, whichever entry point placed it. If an older
+  plan change had only a target and no order, the subscription keeps that
+  target in `deferred_plan_change_product_bid` while orders wait. Once the
+  last order starts or leaves the queue, the scheduled change is restored
+  for the next period end. It consumes no cycle and grants no credits.
 - A purchase and a platform grant (operator dialog or CLI) are refused on a
   provider-managed (Stripe) subscription, on a subscription that is scheduled
   to cancel or is not active, and for a trial product as the target. A

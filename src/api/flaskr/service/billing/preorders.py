@@ -34,6 +34,7 @@ PLAN_TIER_METADATA_KEY = "plan_tier"
 SUBSCRIPTION_PREORDER_ORDER_BID_KEY = "preorder_order_bid"
 SUBSCRIPTION_PREORDER_PROVIDER_KEY = "preorder_payment_provider"
 SUBSCRIPTION_PREORDER_CHANNEL_KEY = "preorder_channel"
+_DEFERRED_PLAN_CHANGE_KEY = "deferred_plan_change_product_bid"
 
 _ACTIVE_PREORDER_STATES = {PREORDER_STATE_PENDING_EFFECTIVE}
 _ACTIVE_PREORDER_ORDER_STATUSES = {BILLING_ORDER_STATUS_PAID}
@@ -151,6 +152,13 @@ def mark_subscription_preorder_pending(
         if isinstance(subscription.metadata_json, dict)
         else {}
     )
+    # An older scheduled change has no order or credits of its own. Keep
+    # its target while the paid queue borrows the next-plan pointer.
+    scheduled_product = _normalize_bid(subscription.next_product_bid)
+    if scheduled_product and not _normalize_bid(
+        metadata.get(SUBSCRIPTION_PREORDER_ORDER_BID_KEY)
+    ):
+        metadata[_DEFERRED_PLAN_CHANGE_KEY] = scheduled_product
     metadata.update(
         _normalize_json_object(
             {
@@ -166,7 +174,7 @@ def mark_subscription_preorder_pending(
 
 
 def clear_subscription_preorder_metadata(subscription: BillingSubscription) -> None:
-    """Clear subscription preorder metadata."""
+    """Release the queue pointer and restore any orderless plan change."""
     metadata = (
         dict(subscription.metadata_json)
         if isinstance(subscription.metadata_json, dict)
@@ -178,6 +186,9 @@ def clear_subscription_preorder_metadata(subscription: BillingSubscription) -> N
         SUBSCRIPTION_PREORDER_CHANNEL_KEY,
     ):
         metadata.pop(key, None)
+    subscription.next_product_bid = _normalize_bid(
+        metadata.pop(_DEFERRED_PLAN_CHANGE_KEY, None)
+    )
     subscription.metadata_json = metadata
 
 
