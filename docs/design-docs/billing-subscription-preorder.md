@@ -85,6 +85,11 @@ The plan starts when everything the creator already holds has ended.
   target in `deferred_plan_change_product_bid` while orders wait. Once the
   last order starts or leaves the queue, the scheduled change is restored
   for the next period end. It consumes no cycle and grants no credits.
+- The creator overview returns `subscription.has_waiting_plan` using the
+  same self-managed queue check as Stripe checkout. A reserved reward can
+  wait even when the subscription has no pointer. A scheduled change with
+  no order does not block Stripe. Older servers omit the flag, so the web
+  client falls back to the presence of `next_product_bid` only then.
 - A purchase and a platform grant (operator dialog or CLI) are refused on a
   provider-managed (Stripe) subscription, on a subscription that is scheduled
   to cancel or is not active, and for a trial product as the target. A

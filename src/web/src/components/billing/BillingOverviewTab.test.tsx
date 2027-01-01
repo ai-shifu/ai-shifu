@@ -89,15 +89,13 @@ jest.mock('@/api', () => ({
   },
 }));
 
-jest.mock(
-  'swr',
-  () => ({
-    __esModule: true,
-    default: jest.fn(),
-    mutate: jest.fn(),
-  }),
-  { virtual: true },
-);
+// The tab and its tests must use the same installed SWR module even when
+// another billing suite has already resolved it.
+jest.mock('swr', () => ({
+  __esModule: true,
+  default: jest.fn(),
+  mutate: jest.fn(),
+}));
 
 jest.mock('@/hooks/use-billing-data', () => ({
   __esModule: true,
@@ -1290,7 +1288,10 @@ describe('BillingOverviewTab', () => {
     ).not.toBeInTheDocument();
   });
 
-  function mockLegacyPingxxSubscription(nextProductBid: string | null = null) {
+  function mockLegacyPingxxSubscription(
+    nextProductBid: string | null = null,
+    hasWaitingPlan?: boolean,
+  ) {
     mockUseBillingOverview.mockReturnValue({
       data: {
         creator_bid: 'creator-1',
@@ -1311,6 +1312,7 @@ describe('BillingOverviewTab', () => {
           grace_period_end_at: null,
           cancel_at_period_end: false,
           next_product_bid: nextProductBid,
+          has_waiting_plan: hasWaitingPlan,
           last_renewed_at: null,
           last_failed_at: null,
         },
@@ -1602,6 +1604,37 @@ describe('BillingOverviewTab', () => {
       screen.queryByTestId('billing-pending-preorder-banner'),
     ).not.toBeInTheDocument();
   });
+
+  test.each([true, false])(
+    'uses the actual queue for the upgrade description (waiting: %s)',
+    async waiting => {
+      const user = userEvent.setup();
+      mockEnvState.paymentChannels = ['wechatpay'];
+      mockEnvState.stripeEnabled = 'false';
+      mockLegacyPingxxSubscription(
+        waiting ? null : 'bill-product-plan-monthly-pro',
+        waiting,
+      );
+      renderOverviewTab();
+      expect(
+        screen.queryByTestId('billing-pending-preorder-banner'),
+      ).toBeNull();
+      await act(async () => {
+        await user.click(
+          screen.getByTestId(
+            'billing-plan-card-bill-product-plan-monthly-pro-action',
+          ),
+        );
+      });
+      expect(
+        screen.getByText(
+          waiting
+            ? 'module.billing.checkout.upgradeWithPreorderDescription'
+            : 'module.billing.checkout.upgradeDescription',
+        ),
+      ).toBeInTheDocument();
+    },
+  );
 
   test('shows the waiting plan, locks no plan and charges an upgrade in full', async () => {
     const user = userEvent.setup();

@@ -224,6 +224,13 @@ def load_queued_plan_orders(subscription: BillingSubscription) -> list[BillingOr
     return queued
 
 
+def has_waiting_plan(subscription: BillingSubscription) -> bool:
+    """Return whether Stripe taking over the cycle would strand a queued plan."""
+    return is_self_managed_billing_provider(subscription.billing_provider) and bool(
+        load_queued_plan_orders(subscription)
+    )
+
+
 def _cycle_end_after(
     order: BillingOrder,
     product: BillingProduct | None,

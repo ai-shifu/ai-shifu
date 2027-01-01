@@ -1,4 +1,7 @@
-import { resolveFirstAvailableBillingProvider } from '@/lib/billing';
+import {
+  hasQueuedBillingPlan,
+  resolveFirstAvailableBillingProvider,
+} from '@/lib/billing';
 import { buildBillingPlanCheckoutKey } from '@/lib/billing-checkout';
 import type {
   BillingPlan,
@@ -230,7 +233,7 @@ export function resolveBillingPlanAction(
       currentProvider,
       firstAvailableProvider,
       isTrialCurrentPlan,
-      Boolean(currentSubscription?.next_product_bid),
+      hasQueuedBillingPlan(currentSubscription),
       context,
     );
     // Stripe and a running trial are not held to the length of the period.

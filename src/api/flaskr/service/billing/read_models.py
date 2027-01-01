@@ -96,6 +96,7 @@ from .models import (
     CreditWallet,
     CreditWalletBucket,
 )
+from .plan_queue import has_waiting_plan
 from .primitives import credit_decimal_to_number, is_billing_enabled
 from .primitives import normalize_bid as _normalize_bid
 from .primitives import normalize_json_object as _normalize_json_object
@@ -695,6 +696,8 @@ def build_billing_overview(
             )
             wallet_payload.reserved_credits = credit_decimal_to_number(reserved_credits)
         subscription_payload = _serialize_subscription(app, subscription)
+        if subscription is not None and subscription_payload is not None:
+            subscription_payload.has_waiting_plan = has_waiting_plan(subscription)
         limit_state = (
             build_creator_limit_state_for_available_credits(available_credits)
             if is_billing_enabled()

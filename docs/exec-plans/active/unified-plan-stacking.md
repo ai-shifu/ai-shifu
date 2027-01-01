@@ -446,5 +446,7 @@ of this change in place. There is no automated drain step.
   supplied. Replays still return the original result first.
 - Removed error codes: `server.billing.subscriptionPreorderAlreadyExists`,
   `subscriptionPreorderTargetInvalid`, `subscriptionUpgradeAmountInvalid`.
-- `subscription.next_product_bid` names the head of the plan queue on a
-  self-managed subscription.
+- The creator overview reports `subscription.has_waiting_plan` from the
+  orders that would block a Stripe upgrade. On a self-managed subscription
+  `next_product_bid` names the queue head or an older scheduled change
+  without an order. It is only a fallback for clients reading older servers.

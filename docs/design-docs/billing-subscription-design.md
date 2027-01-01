@@ -1515,6 +1515,8 @@ type BillingSubscription = {
   grace_period_end_at: string | null;
   cancel_at_period_end: boolean;
   next_product_bid: string | null;
+  // Present on the creator overview. Earlier servers omit this field.
+  has_waiting_plan?: boolean;
   last_renewed_at: string | null;
   last_failed_at: string | null;
 };

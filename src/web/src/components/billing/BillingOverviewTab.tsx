@@ -24,6 +24,7 @@ import {
   formatBillingPrice,
   getBillingProductCampaignBonusCredits,
   hasBillingProductBonusCampaign,
+  hasQueuedBillingPlan,
   isBillingSubscriptionActive,
   resolveBillingProductPayableAmount,
   resolveFirstAvailableBillingProvider,
@@ -110,10 +111,11 @@ export function BillingOverviewTab({
   }
 
   const [showcaseTab, setShowcaseTab] = useState<ShowcaseTab>('plans');
+  const hasWaitingPlan = hasQueuedBillingPlan(overview?.subscription);
   const checkout = useBillingCheckout({
     refreshBillingData,
     // The payment screen keeps the explanation the confirmation gave.
-    hasWaitingPlan: Boolean(overview?.subscription?.next_product_bid),
+    hasWaitingPlan,
   });
   const { checkoutTarget, checkoutLoadingKey, qrCheckout, stripeRedirect } =
     checkout;
@@ -263,7 +265,7 @@ export function BillingOverviewTab({
   const dialogHasWaitingPlan =
     checkoutTarget?.kind === 'plan' &&
     checkoutTarget.action === 'upgrade_immediate' &&
-    Boolean(overview?.subscription?.next_product_bid);
+    hasWaitingPlan;
   const dialogDescription = checkoutTarget
     ? t(resolveCheckoutDescriptionKey(checkoutTarget, dialogHasWaitingPlan))
     : '';
@@ -303,7 +305,9 @@ export function BillingOverviewTab({
         onAlertAction={handleAlertAction}
       />
 
-      {activeSubscription?.next_product_bid && pendingPreorderPlan ? (
+      {hasWaitingPlan &&
+      activeSubscription?.next_product_bid &&
+      pendingPreorderPlan ? (
         <div
           className='rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-800'
           data-testid='billing-pending-preorder-banner'

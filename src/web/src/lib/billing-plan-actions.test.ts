@@ -333,6 +333,25 @@ describe('resolveBillingPlanAction', () => {
       );
     });
 
+    test.each([false, true])(
+      'uses the actual queue to choose a provider for an upgrade (trial: %s)',
+      isTrialCurrentPlan => {
+        const context = onYearly({ stripeAvailable: true, isTrialCurrentPlan });
+        const subscription = context.currentSubscription!;
+        subscription.billing_provider = 'manual';
+        subscription.next_product_bid = 'monthly';
+        subscription.has_waiting_plan = false;
+        expect(resolveBillingPlanAction(yearlyPro, context)).toEqual(
+          upgradeNow('yearly-pro', 'stripe'),
+        );
+        subscription.next_product_bid = null;
+        subscription.has_waiting_plan = true;
+        expect(resolveBillingPlanAction(yearlyPro, context)).toEqual(
+          upgradeNow('yearly-pro', 'alipay'),
+        );
+      },
+    );
+
     test('a stacked upgrade needs a provider that can stack', () => {
       const granted = onYearly({ alipayAvailable: false });
       granted.currentSubscription!.billing_provider = 'manual';

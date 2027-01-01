@@ -1006,6 +1006,60 @@ def _queue_referral_reward(app: Flask) -> str:
     ).bill_order_bid
 
 
+@pytest.mark.parametrize(
+    ("scenario", "waiting"),
+    [("scheduled-change", False), ("unnamed-reward", True), ("legacy-preorder", True)],
+)
+def test_overview_and_stripe_agree_on_waiting_plans(
+    billing_write_client: dict[str, object], scenario: str, waiting: bool
+) -> None:
+    app, client = billing_write_client["app"], billing_write_client["client"]
+    subscription = _paid_plan(app)
+    boundary = subscription.current_period_end_at
+    if scenario == "unnamed-reward":
+        _queue_referral_reward(app)
+    with unit_of_work():
+        subscription = BillingSubscription.query.one()
+        subscription.billing_provider = "manual"
+        subscription.next_product_bid = (
+            "" if scenario == "unnamed-reward" else "bill-product-plan-monthly"
+        )
+        subscription.metadata_json = {}
+        if scenario == "legacy-preorder":
+            # A named paid preorder can predate the credit ledger.
+            subscription.metadata_json = {"preorder_order_bid": "legacy-preorder"}
+            db.session.add(
+                make_billing_order(
+                    bill_order_bid="legacy-preorder",
+                    creator_bid=subscription.creator_bid,
+                    subscription_bid=subscription.subscription_bid,
+                    order_type=BILLING_ORDER_TYPE_SUBSCRIPTION_RENEWAL,
+                    product_bid=subscription.next_product_bid,
+                    status=BILLING_ORDER_STATUS_PAID,
+                    paid_at=now_utc(),
+                    metadata_json={
+                        "checkout_type": "subscription_preorder",
+                        "preorder_state": "pending_effective",
+                        "renewal_cycle_start_at": to_utc_iso(boundary),
+                        "renewal_cycle_end_at": to_utc_iso(boundary + _MONTH),
+                    },
+                )
+            )
+    overview = client.get("/api/billing/overview").get_json(force=True)
+    assert overview["code"] == 0
+    assert overview["data"]["subscription"]["has_waiting_plan"] is waiting
+    response = _upgrade(client)
+    if waiting:
+        assert (
+            response["code"]
+            == ERROR_CODE["server.billing.subscriptionPreorderProviderUnsupported"]
+        )
+        assert not billing_write_client["stripe_requests"]
+    else:
+        assert response["code"] == 0
+        assert len(billing_write_client["stripe_requests"]) == 1
+
+
 def test_only_a_stacked_grant_needs_a_fresh_queue_tail_after_a_reward(
     billing_write_client: dict[str, object],
 ) -> None:

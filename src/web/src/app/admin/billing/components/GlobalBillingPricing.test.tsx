@@ -976,44 +976,86 @@ describe('GlobalBillingPricing', () => {
     );
   });
 
-  test('offers no Stripe upgrade over a plan that waits on a platform-managed subscription', async () => {
-    const user = userEvent.setup();
-    mockBillingSubscription = {
-      subscription_bid: 'sub-growth-monthly',
-      product_bid: `bid-${GLOBAL_BILLING_PRODUCT_CODES.growthMonthly}`,
-      product_code: GLOBAL_BILLING_PRODUCT_CODES.growthMonthly,
-      status: 'active',
-      billing_provider: 'manual',
-      current_period_start_at: null,
-      current_period_end_at: null,
-      grace_period_end_at: null,
-      cancel_at_period_end: false,
-      next_product_bid: `bid-${GLOBAL_BILLING_PRODUCT_CODES.growthMonthly}`,
-      last_renewed_at: null,
-      last_failed_at: null,
-    };
-    mockBillingOverview = {
-      subscription: mockBillingSubscription,
-    };
-    renderPricing();
+  test.each([
+    { next: 'older-change', waiting: false, allowed: true },
+    { next: null, waiting: true, allowed: false },
+    { next: 'older-server', waiting: undefined, allowed: false },
+  ])(
+    'uses queue state for a platform-managed Stripe upgrade ($next, $waiting)',
+    async ({ next, waiting, allowed }) => {
+      const user = userEvent.setup();
+      mockBillingSubscription = {
+        subscription_bid: 'sub-growth-monthly',
+        product_bid: `bid-${GLOBAL_BILLING_PRODUCT_CODES.growthMonthly}`,
+        product_code: GLOBAL_BILLING_PRODUCT_CODES.growthMonthly,
+        status: 'active',
+        billing_provider: 'manual',
+        current_period_start_at: null,
+        current_period_end_at: null,
+        grace_period_end_at: null,
+        cancel_at_period_end: false,
+        next_product_bid: next,
+        has_waiting_plan: waiting,
+        last_renewed_at: null,
+        last_failed_at: null,
+      };
+      mockBillingOverview = {
+        subscription: mockBillingSubscription,
+      };
+      renderPricing();
 
-    await screen.findByTestId('global-plan-growth');
-    await act(async () => {
-      await user.click(screen.getByRole('tab', { name: 'Monthly Plans' }));
-    });
+      await screen.findByTestId('global-plan-growth');
+      await act(async () => {
+        await user.click(screen.getByRole('tab', { name: 'Monthly Plans' }));
+      });
 
-    const business = within(
-      screen.getByTestId('global-plan-business'),
-    ).getByRole('button', {
-      name: 'Upgrade unavailable while a plan is waiting',
-    });
-    expect(business).toBeDisabled();
-    await act(async () => {
-      await user.click(business);
-    });
-    expect(mockCheckoutSubscription).not.toHaveBeenCalled();
-    expect(mockTrackEvent).not.toHaveBeenCalled();
-  });
+      if (allowed) {
+        mockCheckoutSubscription.mockResolvedValue({
+          bill_order_bid: 'order-upgrade',
+          provider: 'stripe',
+          payment_mode: 'subscription',
+          status: 'pending',
+          redirect_url: 'https://checkout.stripe.test/upgrade',
+        });
+        await act(async () => {
+          await user.click(
+            within(screen.getByTestId('global-plan-business')).getByRole(
+              'button',
+              { name: 'Upgrade now' },
+            ),
+          );
+        });
+        expect(mockCheckoutSubscription).toHaveBeenCalledWith({
+          action: 'upgrade_immediate',
+          payment_provider: 'stripe',
+          product_bid: `bid-${GLOBAL_BILLING_PRODUCT_CODES.businessMonthly}`,
+        });
+        expect(mockTrackEvent).toHaveBeenNthCalledWith(
+          1,
+          'creator_billing_checkout_attempt',
+          expect.objectContaining({
+            checkout_action: 'upgrade_immediate',
+            payment_provider: 'stripe',
+          }),
+        );
+        expect(JSON.stringify(mockTrackEvent.mock.calls)).not.toContain(
+          'older-change',
+        );
+        return;
+      }
+      const business = within(
+        screen.getByTestId('global-plan-business'),
+      ).getByRole('button', {
+        name: 'Upgrade unavailable while a plan is waiting',
+      });
+      expect(business).toBeDisabled();
+      await act(async () => {
+        await user.click(business);
+      });
+      expect(mockCheckoutSubscription).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    },
+  );
 
   test('keeps the existing missing-redirect handling for an immediate paid response', async () => {
     const user = userEvent.setup();

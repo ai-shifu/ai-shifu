@@ -67,7 +67,7 @@ from .payment_policy import (
     manual_payments_are_compatible,
 )
 from .plan_queue import (
-    load_queued_plan_orders,
+    has_waiting_plan,
     resolve_plan_queue_tail,
     resolve_stacked_plan_window,
 )
@@ -251,11 +251,7 @@ def _check_upgrade(
     now: datetime,
 ) -> None:
     self_managed = is_self_managed_billing_provider(subscription.billing_provider)
-    if (
-        self_managed
-        and payment_provider == STRIPE_PROVIDER
-        and load_queued_plan_orders(subscription)
-    ):
+    if payment_provider == STRIPE_PROVIDER and has_waiting_plan(subscription):
         # Stripe would take over the cycle, and the plans that wait behind
         # the running one could never start on a provider-managed cycle.
         raise_error("server.billing.subscriptionPreorderProviderUnsupported")
