@@ -214,7 +214,7 @@ class ListenElementRunAdapter(
 def _require_draft_history_access(
     app: Flask, *, shifu_bid: str, outline_bid: str, user_bid: str, preview_mode: bool
 ) -> None:
-    from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
+    from flaskr.service.learn.lesson_access import require_requested_lesson_access
 
     require_shifu_preview_permission(app, user_bid, shifu_bid)
     if not preview_mode:
@@ -278,8 +278,8 @@ def _reconcile_completed_outline(
     preview_mode: bool,
 ) -> list[OutlineItemUpdateDTO]:
     """Apply the selected catalog's hand-off and return its durable progress."""
-    from flaskr.service.learn.agent.lesson_entry import require_requested_lesson_access
     from flaskr.service.learn.agent.lesson_record import reconcile_outline_progression
+    from flaskr.service.learn.lesson_access import require_requested_lesson_access
 
     scope = {"user_bid": user_bid, "shifu_bid": shifu_bid, "outline_bid": outline_bid}
     try:

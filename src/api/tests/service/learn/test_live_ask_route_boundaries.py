@@ -9,7 +9,6 @@ import pytest
 from flask import Flask
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.learn import live_ask_routes as live
-from flaskr.service.learn.learn_dtos import OutlineType
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 
 from tests.service.learn import published_course
@@ -83,123 +82,23 @@ def test_proxy_transport_and_explicit_allowlist_accept_only_matching_origins(
         live._require_allowed_origin(app)
 
 
-@pytest.mark.parametrize(
-    ("preview", "can_access", "kind", "permitted"),
-    [
-        (False, False, OutlineType.NORMAL, False),
-        (False, False, OutlineType.TRIAL, True),
-        (False, False, OutlineType.GUEST, True),
-        (False, True, OutlineType.NORMAL, True),
-        (True, True, OutlineType.NORMAL, True),
-    ],
-)
-def test_live_course_access_respects_nested_lesson_payment_and_preview_permission(
-    monkeypatch: object,
-    preview: bool,
-    can_access: bool,
-    kind: OutlineType,
-    permitted: bool,
-) -> None:
-    app = Flask(__name__)
-    lesson = SimpleNamespace(bid="lesson", children=[], type=kind)
-    parent = SimpleNamespace(bid="chapter", children=[lesson])
-    load = Mock(
-        return_value=SimpleNamespace(
-            tree=SimpleNamespace(outline_items=[parent]),
-            can_access_normal_lessons=can_access,
-        )
-    )
-    permission = Mock()
-    monkeypatch.setattr(live, "load_outline_item_tree_access", load)
-    monkeypatch.setattr(live, "require_shifu_preview_permission", permission)
-    args = {
-        "shifu_bid": "course",
-        "outline_bid": "lesson",
-        "user_bid": "learner",
-        "preview_mode": preview,
-    }
-    if permitted:
-        live._require_course_access(app, **args)
-    else:
-        with pytest.raises(AppError) as error:
-            live._require_course_access(app, **args)
-        assert error.value.code == ERROR_CODE["server.order.courseNotPaid"]
-    load.assert_called_once_with(app, "course", "learner", preview)
-    assert permission.call_count == int(preview)
-
-
-@pytest.mark.parametrize(("price", "permitted"), [(0, True), (1, False)])
-def test_live_course_access_without_an_order_follows_the_published_price(
-    app: Flask, runtime_dependencies: object, price: int, permitted: bool
-) -> None:
-    """Admit a learner without an order to a full lesson only when it is free."""
-    from flaskr.dao.uow import unit_of_work
-    from flaskr.service.learn.learn_funcs import get_outline_item_tree
-    from flaskr.service.shifu.consts import UNIT_TYPE_VALUE_NORMAL
-    from flaskr.service.shifu.models import PublishedOutlineItem, PublishedShifu
-
-    _ = runtime_dependencies
-    course = published_course._seed_course(app)
-    with app.app_context(), unit_of_work():
-        PublishedShifu.query.filter_by(shifu_bid=course.course_bid).update(
-            {"price": price}
-        )
-        PublishedOutlineItem.query.filter_by(shifu_bid=course.course_bid).update(
-            {"type": UNIT_TYPE_VALUE_NORMAL}
-        )
-    args = {
-        "shifu_bid": course.course_bid,
-        "outline_bid": course.outline_bid,
-        "user_bid": "learner-without-order",
-        "preview_mode": False,
-    }
-    with app.app_context():
-        # The catalog reports the missing order either way; only Live access differs.
-        catalog = get_outline_item_tree(
-            app, course.course_bid, args["user_bid"], preview_mode=False
-        )
-        lesson = live._find_outline_item(catalog.outline_items, course.outline_bid)
-        assert lesson.is_paid is False
-        if permitted:
-            live._require_course_access(app, **args)
-            return
-        with pytest.raises(AppError) as error:
-            live._require_course_access(app, **args)
-        assert error.value.code == ERROR_CODE["server.order.courseNotPaid"]
-
-
-def test_live_access_rejects_absent_lesson_and_stops_at_denied_preview_permission(
-    monkeypatch: object,
-) -> None:
-    app = Flask(__name__)
-    load = Mock(
-        return_value=SimpleNamespace(
-            tree=SimpleNamespace(
-                outline_items=[SimpleNamespace(bid="other", children=[])]
-            ),
-            can_access_normal_lessons=False,
-        )
-    )
-    monkeypatch.setattr(live, "load_outline_item_tree_access", load)
-    args = {
-        "shifu_bid": "course",
-        "outline_bid": "lesson",
-        "user_bid": "learner",
-        "preview_mode": False,
-    }
-    with pytest.raises(AppError) as error:
-        live._require_course_access(app, **args)
-    assert error.value.code == ERROR_CODE["server.shifu.lessonNotFoundInCourse"]
-    load.reset_mock()
+def test_live_access_stops_at_denied_preview_permission(monkeypatch: object) -> None:
+    check = Mock()
+    monkeypatch.setattr(live, "require_requested_lesson_access", check)
     monkeypatch.setattr(
         live,
         "require_shifu_preview_permission",
         Mock(side_effect=AppError("denied", 401)),
     )
-    args["preview_mode"] = True
     with pytest.raises(AppError, match="denied"):
-        live._require_course_access(app, **args)
-    load.assert_not_called()
+        live._require_course_access(
+            Flask(__name__),
+            shifu_bid="course",
+            outline_bid="lesson",
+            user_bid="learner",
+            preview_mode=True,
+        )
+    check.assert_not_called()
 
 
 @pytest.fixture
