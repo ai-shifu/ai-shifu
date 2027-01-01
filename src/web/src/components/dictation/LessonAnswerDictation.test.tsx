@@ -37,6 +37,7 @@ function EditableAnswer({
   draftImages = attachments,
   disabled = false,
   insertText,
+  initialValue = 'private draft',
 }: {
   mode?: 'read' | 'listen';
   preview?: boolean;
@@ -46,9 +47,10 @@ function EditableAnswer({
   draftImages?: readonly string[];
   disabled?: boolean;
   insertText?: (replacement: string) => boolean;
+  initialValue?: string;
 }) {
   const field = useRef<HTMLTextAreaElement>(null);
-  const [value, setValue] = useState('private draft');
+  const [value, setValue] = useState(initialValue);
   const insert = (text: string) => {
     const { selectionStart, selectionEnd } = field.current!;
     setValue(value.slice(0, selectionStart) + text + value.slice(selectionEnd));
@@ -313,6 +315,27 @@ it('uses the original editing action and treats a rejected insertion as cancella
       { mode: 'read', action: 'stop', outcome: 'cancelled' },
     ],
   ]);
+});
+
+it.each([
+  ['привет', 'мир', 'привет мир'],
+  ['γεια', 'σου', 'γεια σου'],
+  ['नमस्ते', 'दुनिया', 'नमस्ते दुनिया'],
+  ['שלום', 'עולם', 'שלום עולם'],
+  ['hello', 'world', 'hello world'],
+  ['你好', '世界', '你好世界'],
+  ['こんにちは', '世界', 'こんにちは世界'],
+  ['สวัสดี', 'ครับ', 'สวัสดีครับ'],
+])('joins dictated %s with %s as %s', async (draft, transcript, expected) => {
+  jest.mocked(transcribeInput).mockResolvedValue({ text: transcript });
+  render(<EditableAnswer initialValue={draft} />);
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox');
+  field.setSelectionRange(field.value.length, field.value.length);
+  await startSpeech();
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: stopName })),
+  );
+  expect(field).toHaveValue(expected);
 });
 
 it('stops recording immediately on a new typed edit', async () => {
