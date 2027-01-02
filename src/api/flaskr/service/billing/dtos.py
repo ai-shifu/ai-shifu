@@ -593,6 +593,7 @@ class AdminBillingCampaignProductOptionDTO(BillingBaseDTO):
     campaign_discount_percent: int | float = 0
     campaign_price_amount: int = 0
     campaign_bonus_credit_amount: int | float = 0
+    campaign_bonus_credit_amount_text: str = ""
 
 
 @register_schema_to_swagger

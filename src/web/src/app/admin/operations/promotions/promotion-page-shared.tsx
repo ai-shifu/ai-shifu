@@ -513,9 +513,11 @@ export const createPackageCampaignFormFromDetail = (
         discount_percent: product.campaign_discount_percent
           ? String(product.campaign_discount_percent)
           : '',
-        bonus_credit_amount: product.campaign_bonus_credit_amount
-          ? new Decimal(product.campaign_bonus_credit_amount).toFixed()
-          : '',
+        bonus_credit_amount:
+          product.campaign_bonus_credit_amount_text ??
+          (product.campaign_bonus_credit_amount
+            ? new Decimal(product.campaign_bonus_credit_amount).toFixed()
+            : ''),
       } satisfies PackageCampaignProductRuleFormState,
     ]),
   );

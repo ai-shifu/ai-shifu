@@ -29,15 +29,17 @@ import AdminOperationPromotionsPage from './page';
 
 describe('AdminOperationPromotionsPage package campaigns', () => {
   test.each([
-    [1e-7, '0.0000001'],
-    [1e-10, '0.0000000001'],
-    [1234.5, '1234.5'],
-  ])(
+    [1e-7, undefined, '0.0000001'],
+    [1e-10, undefined, '0.0000000001'],
+    [1234.5, undefined, '1234.5'],
+    [1234567890.1234567, '1234567890.1234567891', '1234567890.1234567891'],
+  ] as const)(
     'preserves a saved bonus of %s during an unrelated campaign edit',
-    async (amount, expected) => {
+    async (amount, text, expected) => {
       const detail = await mockGetPackageCampaignDetail();
       detail.campaign.benefit_type = 'bonus';
       detail.products[0].campaign_bonus_credit_amount = amount;
+      detail.products[0].campaign_bonus_credit_amount_text = text;
       const form = createPackageCampaignFormFromDetail(detail);
       expect(form.product_rules['plan-1'].bonus_credit_amount).toBe(expected);
       expect(

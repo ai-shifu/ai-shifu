@@ -155,6 +155,7 @@ export type AdminBillingCampaignProductOption = {
   campaign_discount_percent: number;
   campaign_price_amount: number;
   campaign_bonus_credit_amount: number;
+  campaign_bonus_credit_amount_text?: string;
 };
 
 export type AdminBillingCampaignProductOptions = {

@@ -1685,6 +1685,11 @@ Adjustments may be negative. Both adjustments and deductions retain their
 two-decimal cap. Referral grants require whole credits. Product setup permits
 zero credits. Other grants, deductions and campaign bonuses must be positive.
 
+Campaign product details include `campaign_bonus_credit_amount_text` for
+editing. It preserves the stored decimal digits. Numeric clients can keep
+using `campaign_bonus_credit_amount`. The editor falls back to the number
+only for older servers that omit the text field.
+
 A retry with the same creator and manual grant request ID returns the saved
 grant even if an earlier release rounded the original amount. Validation of
 new inputs does not change usage rates, settlement or existing balances.

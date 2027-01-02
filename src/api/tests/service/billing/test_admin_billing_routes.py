@@ -64,6 +64,7 @@ from flaskr.service.billing.models import (
     BillingCampaign,
     BillingCampaignProduct,
     BillingEntitlement,
+    BillingProduct,
     BillingProductProviderPrice,
     BillingRenewalEvent,
     BillingSubscription,
@@ -706,6 +707,27 @@ class TestAdminBillingRoutes:
         assert payload["code"] == 0
         assert payload["data"]["campaign"]["bonus_credit_amount"] == 88.5
 
+    def test_campaign_edit_amount_preserves_digits_lost_in_numeric_response(
+        self, admin_billing_client: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "flaskr.service.billing.primitives.get_billing_credit_precision", lambda: 10
+        )
+        # Exercise a DECIMAL value directly. SQLite would round it on insert.
+        exact = "1234567890.1234567891"
+        binding = BillingCampaignProduct(bonus_credit_amount=Decimal(exact))
+        with admin_billing_client["app"].app_context():
+            product = BillingProduct.query.filter_by(
+                product_bid="bill-product-plan-monthly"
+            ).one()
+            payload = (
+                billing_serializers_module.serialize_admin_campaign_product_option(
+                    product, binding=binding
+                ).__json__()
+            )
+        assert payload["campaign_bonus_credit_amount"] == float(exact)
+        assert payload["campaign_bonus_credit_amount_text"] == exact
+
     def test_admin_billing_campaign_routes_support_options_crud_and_status(
         self,
         admin_billing_client: object,
@@ -768,6 +790,10 @@ class TestAdminBillingRoutes:
         assert detail_payload["code"] == 0
         assert detail_payload["data"]["campaign"]["name"] == "Monthly bonus"
         assert detail_payload["data"]["products"][0]["product_type"] == "plan"
+        assert (
+            detail_payload["data"]["products"][0]["campaign_bonus_credit_amount_text"]
+            == "18"
+        )
 
         update_response = client.post(
             f"/api/admin/billing/campaigns/{created_campaign_bid}",

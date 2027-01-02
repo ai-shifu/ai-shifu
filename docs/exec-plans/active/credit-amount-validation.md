@@ -16,7 +16,10 @@ settlement, and previously completed grants.
       feedback and runtime precision. Confirmed saved grants replay unchanged.
 - [x] 2027-01-02 09:48 UTC: Verified ICU formatting for all eight locales,
       grant submission during config outages and round trips of small bonuses.
-- [ ] 2027-01-02 09:48 UTC: Merge the validated changes and archive the plan.
+- [x] 2027-01-02 09:57 UTC: Preserved stored bonus digits across the campaign
+      detail response and edits. Tested the serializer directly with a Decimal
+      because SQLite converts large decimal values to floating point on insert.
+- [ ] 2027-01-02 09:57 UTC: Merge the validated changes and archive the plan.
 
 ## Surprises & Discoveries
 
@@ -36,7 +39,7 @@ as plain decimals when editing. Keep the operator's typed digits intact.
 
 ## Outcomes & Retrospective
 
-The billing, referral and operator suites passed locally. All 148 related
+The billing, referral and operator suites passed locally. All 149 related
 web tests passed. The new tests include a stored grant of 10.01 retried as
 10.005, a four-place grant and a rejected product update. No deployment,
 schema update or external payment is needed to exercise these checks.
@@ -71,4 +74,6 @@ Revert the patch to restore prior input rules. There is no data migration.
 ## Interfaces and Dependencies
 
 Keep parameter errors, existing request fields and the runtime config response.
+The admin campaign product adds an exact text amount alongside the number.
+See [operator credit amounts](../../design-docs/billing-subscription-design.md#operator-credit-amounts).
 The limit applies per input. Aggregate wallet capacity remains a separate concern.
