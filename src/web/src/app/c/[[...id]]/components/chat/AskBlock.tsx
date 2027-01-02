@@ -471,12 +471,15 @@ export default function AskBlock({
         return next;
       });
       const failedText = splitLearnerImages(question).text;
-      // A late failure must respect edits, including an intentional clear
-      // or a draft typed on another slide before returning to this one.
-      if (
-        liveAskTargetKeyRef.current !== askTargetKey ||
-        draftEditRevision.current !== submittedAtRevision
-      ) {
+      const editedAfterSend = draftEditRevision.current !== submittedAtRevision;
+      // A late failure defers the draft only when the learner left the
+      // target without editing after send. An edit or an intentional clear
+      // after send supersedes the failed question: it is never deferred, so
+      // an empty composer on revisit cannot restore it.
+      if (editedAfterSend) {
+        return;
+      }
+      if (liveAskTargetKeyRef.current !== askTargetKey) {
         failedDraftsRef.current.set(askTargetKey, {
           text: failedText,
           images: submittedImages,

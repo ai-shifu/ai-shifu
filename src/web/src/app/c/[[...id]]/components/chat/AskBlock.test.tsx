@@ -2254,7 +2254,53 @@ describe('AskBlock', () => {
       expect(input).toHaveValue('');
     });
 
-    it('defers failed text and images when the learner types on B and returns to A before failure', async () => {
+    it.each([false, true])(
+      'does not revive a failed draft after an in-flight clear on revisit (mobile=%s)',
+      async mobileStyle => {
+        const slideA = listenAsk({ elementBid: 'element-a', mobileStyle });
+        const slideB = listenAsk({ elementBid: 'element-b', mobileStyle });
+        const { rerender } = render(slideA);
+        await sendQuestion('Question for A');
+        const input = screen.getByLabelText('ask-input');
+        fireEvent.change(input, { target: { value: 'Typed while waiting' } });
+        fireEvent.change(input, { target: { value: '' } });
+        await failActiveRun();
+        expect(input).toHaveValue('');
+
+        rerender(slideB);
+        rerender(slideA);
+        expect(screen.getByLabelText('ask-input')).toHaveValue('');
+      },
+    );
+
+    it('does not revive a failed draft after an in-flight edit, revisit, and deliberate clear', async () => {
+      const slideA = listenAsk({ elementBid: 'element-a' });
+      const slideB = listenAsk({ elementBid: 'element-b' });
+      const { rerender } = render(slideA);
+      await sendQuestion('Question for A');
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Edited while waiting' },
+      });
+      await failActiveRun();
+      expect(screen.getByLabelText('ask-input')).toHaveValue(
+        'Edited while waiting',
+      );
+
+      rerender(slideB);
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue(
+        'Edited while waiting',
+      );
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: '' },
+      });
+      rerender(slideB);
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue('');
+    });
+
+    it('never revives a failed slide A draft after an in-flight edit on B and a deliberate clear', async () => {
       const url =
         '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
       mockUploadLearnerImage.mockResolvedValueOnce(url);
@@ -2285,10 +2331,10 @@ describe('AskBlock', () => {
       rerender(slideB);
       expect(screen.getByLabelText('ask-input')).toHaveValue('');
       rerender(slideA);
-      expect(screen.getByLabelText('ask-input')).toHaveValue('Question for A');
+      expect(screen.getByLabelText('ask-input')).toHaveValue('');
       expect(
-        screen.getByRole('img', { name: 'uploaded image' }),
-      ).toHaveAttribute('data-src', url);
+        screen.queryByRole('img', { name: 'uploaded image' }),
+      ).not.toBeInTheDocument();
     });
 
     it.each([
