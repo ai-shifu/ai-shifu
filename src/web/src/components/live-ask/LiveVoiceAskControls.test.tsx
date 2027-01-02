@@ -374,7 +374,7 @@ it('shows microphone levels only for an empty draft during live capture', () => 
   );
   const { container, rerender } = render(input());
   const field = screen.getByRole('textbox');
-  const wave = () => container.querySelector('[data-microphone-waveform]');
+  const wave = () => container.querySelector('[data-audio-waveform]');
   expect(wave()).toHaveAttribute('aria-hidden', 'true');
   rerender(input({ state: 'speaking' }));
   expect(wave()).toBeInTheDocument();
@@ -698,7 +698,7 @@ it('uses the same level for either speaker, stops sampling for reduced motion an
     expect(action).toHaveClass('voiceActive');
     request.mockClear();
     rerender(composer(controller));
-    const waveform = document.querySelector('[data-microphone-waveform]');
+    const waveform = document.querySelector('[data-audio-waveform]');
     expect(waveform).toHaveClass('quiet');
     rerender(composer({ ...controller, inputActive: true }));
     expect(waveform).not.toHaveClass('quiet');

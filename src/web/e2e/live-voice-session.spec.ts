@@ -182,7 +182,7 @@ for (const endMuted of [true, false]) {
         const ring = getComputedStyle(el, '::after');
         return new DOMMatrix(ring.transform).a;
       });
-    const waveform = page.locator('[data-microphone-waveform]');
+    const waveform = page.locator('[data-audio-waveform]');
     await start.click();
     await expect.poll(() => frames).toBeGreaterThan(2);
     await expect(waveform).toBeVisible();

@@ -3,7 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { ArrowUp, AudioLines, Loader2, Mic, MicOff, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { MicrophoneWaveform } from '@/components/MicrophoneWaveform';
+import { AudioWaveform } from '@/components/ui/AudioWaveform';
 import { Textarea } from '@/components/ui/Textarea';
 import styles from './LiveVoiceAskControls.module.scss';
 import { cn } from '@/lib/utils';
@@ -127,7 +127,7 @@ export const LiveVoiceAskInput = ({
   return (
     <div className={styles.composer}>
       {showWaveform && (
-        <MicrophoneWaveform
+        <AudioWaveform
           className={cn(
             styles.waveform,
             !controller.inputActive && styles.quiet,

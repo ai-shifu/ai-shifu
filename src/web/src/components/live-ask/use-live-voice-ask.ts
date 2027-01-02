@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { appendMicrophoneLevel } from '@/components/MicrophoneWaveform';
+import { appendPcm16Level } from '@/lib/audio-levels';
 import { useTracking } from '@/hooks/use-tracking';
 import useExclusiveAudio from '@/hooks/use-exclusive-audio';
 import {
@@ -1213,7 +1213,7 @@ export const useLiveVoiceAsk = ({
           }
           if (frame.byteLength > 0 && frame.byteLength % 2 === 0) {
             const audible =
-              appendMicrophoneLevel(microphoneLevels.current, frame) >=
+              appendPcm16Level(microphoneLevels.current, frame) >=
               INPUT_ACTIVITY_THRESHOLD;
             const activity = inputActivityRef.current;
             activity.quietFrames = audible ? 0 : activity.quietFrames + 1;
