@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { transcribeInput } from '@/api/learning';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { DictationAvailability } from './dictation-availability';
+import { textareaSelection } from './textarea-selection';
 import { DictationInputAction } from './DictationInputAction';
 
 const mockTrackEvent = jest.fn();
@@ -26,7 +27,7 @@ jest.mock('react-i18next', () => ({
 const micName = 'module.chat.dictationAnswerStart';
 const stopName = 'module.chat.dictationStop';
 const sendName = 'module.chat.liveVoiceSend';
-const attachments: string[] = [];
+const originalRevision = Symbol('original');
 
 function EditableAnswer({
   mode = 'read',
@@ -34,7 +35,7 @@ function EditableAnswer({
   enabled = true,
   readonly = false,
   fieldKey = 'original',
-  draftImages = attachments,
+  draftRevision = originalRevision,
   disabled = false,
   insertText,
   initialValue = 'private draft',
@@ -44,7 +45,7 @@ function EditableAnswer({
   enabled?: boolean;
   readonly?: boolean;
   fieldKey?: string;
-  draftImages?: readonly string[];
+  draftRevision?: symbol;
   disabled?: boolean;
   insertText?: (replacement: string) => boolean;
   initialValue?: string;
@@ -67,6 +68,7 @@ function EditableAnswer({
         />
         {!readonly && (
           <DictationInputAction
+            {...textareaSelection(field)}
             mode={mode}
             target={{
               shifuBid: 'private-course',
@@ -77,7 +79,7 @@ function EditableAnswer({
             value={value}
             insertText={insertText ?? insert}
             disabled={disabled}
-            attachments={draftImages}
+            draftRevision={draftRevision}
           />
         )}
       </div>
@@ -123,6 +125,53 @@ async function startSpeech(amplitude = 1500) {
   const pcm = new Int16Array(16000).fill(amplitude).buffer;
   act(() => frame(pcm));
 }
+
+it('edits the renderer selection even when the action has no nearby textarea', async () => {
+  const insertText = jest.fn(() => true);
+  render(
+    <DictationAvailability enabled>
+      <DictationInputAction
+        mode='read'
+        target={{
+          shifuBid: 'course',
+          outlineBid: 'lesson',
+          elementBid: 'answer',
+          preview: false,
+        }}
+        value={'A\r\nold wording'}
+        disabled={false}
+        getSelection={() => ({ start: 2, end: 5 })}
+        insertText={insertText}
+      />
+    </DictationAvailability>,
+  );
+  jest.mocked(transcribeInput).mockResolvedValue({ text: 'new' });
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: micName })),
+  );
+  expect(LiveVoiceAskAudio.requestMicrophone).toHaveBeenCalledTimes(1);
+  act(() => frame(new Int16Array(16000).fill(1500).buffer));
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: stopName })),
+  );
+  expect(insertText).toHaveBeenCalledTimes(1);
+  expect(insertText).toHaveBeenCalledWith('new');
+});
+
+it('keeps recording on rerender and stops on a new draft revision without a DOM event', async () => {
+  const { rerender } = render(<EditableAnswer />);
+  const field = screen.getByRole<HTMLTextAreaElement>('textbox');
+  field.setSelectionRange(0, 7);
+  await startSpeech();
+  rerender(<EditableAnswer />);
+  expect(screen.getByRole('button', { name: stopName })).toBeEnabled();
+  field.setSelectionRange(8, 13);
+  rerender(<EditableAnswer draftRevision={Symbol('new choice')} />);
+  expect(screen.queryByRole('button', { name: stopName })).toBeNull();
+  expect(field).toHaveValue('private draft');
+  expect([field.selectionStart, field.selectionEnd]).toEqual([8, 13]);
+  expect(transcribeInput).not.toHaveBeenCalled();
+});
 
 // Adjacent PCM16 samples on either side of the dictation threshold (0.003).
 it.each([
@@ -273,9 +322,9 @@ it.each([{ enabled: false }, { readonly: true }])(
 it.each([
   { fieldKey: 'replacement' },
   { disabled: true },
-  { draftImages: ['/private-new-image.png'] },
+  { draftRevision: Symbol('changed draft') },
 ])(
-  'discards a pending transcript when the input or attachments change %j',
+  'discards a pending transcript when the field or draft changes %p',
   async props => {
     let signal: AbortSignal | undefined;
     let finish!: (result: { text: string }) => void;

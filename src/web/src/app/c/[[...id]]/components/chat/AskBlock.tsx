@@ -40,6 +40,7 @@ import {
   resolveCourseCreditInsufficientAudience,
   showCreditInsufficientToast,
 } from '@/lib/credit-insufficient-toast';
+import { textareaSelection } from '@/components/dictation/textarea-selection';
 import { DictationInputAction } from '@/components/dictation/DictationInputAction';
 import { useTracking } from '@/hooks/use-tracking';
 import { useLearnerImages } from '@/hooks/use-learner-images';
@@ -105,6 +106,7 @@ export default function AskBlock({
     anchorElementBid: element_bid,
     surface: preview_mode ? 'teacher_preview' : liveVoiceSurface,
   };
+  const liveField = useRef<HTMLTextAreaElement>(null);
   const liveRef = useRef(liveVoice);
   liveRef.current = liveVoice;
   const liveSubmissionRef = useRef(false);
@@ -1020,6 +1022,7 @@ export default function AskBlock({
       >
         {isLive && liveVoice ? (
           <LiveVoiceAskInput
+            fieldRef={liveField}
             controller={liveVoice}
             target={liveTarget}
             value={inputValue}
@@ -1036,8 +1039,8 @@ export default function AskBlock({
               !liveVoice.textPending ? (
                 <DictationInputAction
                   mode='live_voice'
+                  {...textareaSelection(liveField)}
                   target={target}
-                  attachments={attachedImages}
                   value={inputValue}
                   disabled={busy}
                   onValueChange={editDraft}
@@ -1079,7 +1082,6 @@ export default function AskBlock({
                       {...input}
                       mode='text'
                       target={target}
-                      attachments={attachedImages}
                       disabled={input.disabled || busy}
                     />
                   )

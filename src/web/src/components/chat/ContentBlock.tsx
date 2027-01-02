@@ -105,7 +105,7 @@ const ContentBlock = memo(
     const savedInput = learnerImagesEnabled
       ? splitInteractionImages(item.user_input)
       : { text: item.user_input, images: [] };
-    const { imageInput, images } = useLearnerImages(
+    const { imageInput } = useLearnerImages(
       blockBid,
       'answer',
       previewMode,
@@ -227,7 +227,6 @@ const ContentBlock = memo(
                       elementBid: blockBid,
                       preview: previewMode,
                     }}
-                    attachments={images}
                   />
                 )
               : undefined

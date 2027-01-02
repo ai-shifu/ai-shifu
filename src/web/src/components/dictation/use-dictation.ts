@@ -1,3 +1,7 @@
+import type {
+  InputActionProps,
+  InputSelection,
+} from 'markdown-flow-ui/renderer';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { appendPcm16Level } from '@/lib/audio-levels';
@@ -38,23 +42,20 @@ function joinWords(left: string, right: string) {
   return left + (gap ? ' ' : '') + right;
 }
 
-export function useDictation({
-  enabled,
-  getField,
-  mode,
-  target,
-  value: controlledValue,
-  draftRevision,
-  applyEdit,
-}: {
-  enabled: boolean;
-  getField: () => HTMLTextAreaElement | null | undefined;
-  mode: 'text' | 'live_voice' | 'read' | 'listen';
+export type DictationInputProps = {
   target: DictationTarget & { elementBid: string };
-  value: string;
-  draftRevision?: unknown;
-  applyEdit: (edit: { draft: string; replacement: string }) => boolean | void;
-}) {
+} & (
+  | (InputActionProps & { mode: 'read' | 'listen' | 'text' })
+  | (Omit<InputActionProps, 'insertText'> & {
+      mode: 'live_voice';
+      onValueChange: (draft: string) => void;
+    })
+);
+
+export function useDictation(input: DictationInputProps) {
+  const { disabled, mode, target, getSelection, setSelection, draftRevision } =
+    input;
+  const value = input.value.replace(/\r\n?/g, '\n');
   const { t } = useTranslation();
   const onUnavailable = useDictationRejectionHandler();
   const learnerId = useUserStore(state => state.userInfo?.user_id);
@@ -63,6 +64,7 @@ export function useDictation({
   const { requestExclusive, releaseExclusive } = useExclusiveAudio();
   const [phase, setPhase] = useState<Phase>('idle');
   const current = useRef<Attempt | null>(null);
+  const selection = useRef<(InputSelection & { value: string }) | null>(null);
   const levels = useRef<number[]>([]);
   const cancel = useCallback(() => current.current?.cancel(), []);
   const active = phase !== 'idle';
@@ -76,68 +78,49 @@ export function useDictation({
     return () => {
       document.removeEventListener('visibilitychange', hide);
       window.removeEventListener('pagehide', cancel);
+      // A changed draft or target owns its own caret.
+      if (current.current) selection.current = null;
       cancel();
     };
   }, [
     active,
     cancel,
-    enabled,
+    disabled,
     mode,
     target.elementBid,
     target.outlineBid,
     target.shifuBid,
     target.preview,
-    controlledValue,
+    value,
     learnerId,
     draftRevision,
   ]);
 
   // Restore the selection without focusing the field or opening a mobile keyboard.
-  const selection = useRef<{
-    field: HTMLTextAreaElement;
-    value: string;
-    from: number;
-    to: number;
-    direction?: HTMLTextAreaElement['selectionDirection'];
-  } | null>(null);
   useLayoutEffect(() => {
     if (active || !selection.current) return;
     const range = selection.current;
     selection.current = null;
-    const { field } = range;
-    if (!enabled || !field.isConnected || field.value !== range.value) return;
-    const restore = () =>
-      field.setSelectionRange(range.from, range.to, range.direction);
-    restore();
-    // Chromium can reset an unfocused textarea's selection after the click
-    // that restores the editor. Never override a new edit or a focused caret.
+    if (disabled || value !== range.value || !setSelection?.(range)) return;
+    // Chromium can reset the caret after the click that reveals the editor.
     const frame = requestAnimationFrame(() => {
+      const current = getSelection?.();
       if (
-        field.isConnected &&
-        document.activeElement !== field &&
-        field.value === range.value &&
-        (field.selectionStart !== range.from || field.selectionEnd !== range.to)
-      ) {
-        restore();
-      }
+        current &&
+        !current.focused &&
+        (current.start !== range.start || current.end !== range.end)
+      )
+        setSelection?.(range);
     });
     return () => cancelAnimationFrame(frame);
-  }, [active, enabled, controlledValue]);
+  }, [active, disabled, value, getSelection, setSelection]);
 
   const start = async () => {
-    if (!enabled || current.current || document.hidden) return;
-    const field = getField();
-    if (!field || field.disabled || field.readOnly) return;
-    const value = field.value;
-    const from = field.selectionStart;
-    const to = field.selectionEnd;
-    selection.current = {
-      field,
-      value,
-      from,
-      to,
-      direction: field.selectionDirection,
-    };
+    if (disabled || current.current || document.hidden) return;
+    const range = getSelection?.();
+    if (!range) return;
+    const { start: from, end: to } = range;
+    selection.current = { value, ...range };
     const identity = tokenTool.get().token;
     const controller = new AbortController();
     const { signal } = controller;
@@ -207,35 +190,32 @@ export function useDictation({
         toast({ variant: 'destructive', title });
       }
     };
-    const stale = () => {
-      if (
-        identityChanged() ||
-        !field.isConnected ||
-        field.disabled ||
-        field.readOnly ||
-        field.value !== value
-      ) {
+    const currentSelection = () => {
+      if (signal.aborted) return null;
+      const range = identityChanged() ? null : getSelection?.();
+      if (!range) {
         selection.current = null;
         end('cancelled');
       }
-      return signal.aborted;
+      return range;
     };
     const finish = async () => {
-      if (stopped || !audio || !stream || stale()) return;
+      if (stopped || !audio || !stream || !currentSelection()) return;
       stopped = true;
       setPhase('transcribing');
       try {
         await audio.finishCapture(signal);
-        if (stale()) return;
+        if (!currentSelection()) return;
         release();
         if (!voiced || bytes < MIN_PCM_BYTES) return end('cancelled');
         const pcm = new Blob(parts, { type: 'audio/pcm' });
         parts.length = 0;
         timer = window.setTimeout(() => end('failed'), UPLOAD_TIMEOUT_MS);
         const result = await transcribeInput(target, pcm, signal);
-        if (stale()) return;
+        const latest = currentSelection();
+        if (!latest) return;
         if (typeof result?.text !== 'string') return end('failed');
-        const text = result.text.trim();
+        const text = result.text.trim().replace(/\r\n?/g, '\n');
         if (!text) return end('cancelled');
         const prefix = joinWords(value.slice(0, from), text);
         const suffix = value.slice(to);
@@ -244,18 +224,18 @@ export function useDictation({
         // Keep the action captured at Start. A newer action would accept a
         // late result against a different question, choice or attachment.
         if (
-          field.selectionStart !== from ||
-          field.selectionEnd !== to ||
-          applyEdit({ draft, replacement }) === false
+          latest.start !== from ||
+          latest.end !== to ||
+          (input.mode !== 'live_voice' && !input.insertText(replacement))
         ) {
           selection.current = null;
           return end('cancelled');
         }
+        if (input.mode === 'live_voice') input.onValueChange(draft);
         selection.current = {
-          field,
           value: draft,
-          from: prefix.length,
-          to: prefix.length,
+          start: prefix.length,
+          end: prefix.length,
         };
         end('success');
       } catch (error) {
@@ -305,7 +285,7 @@ export function useDictation({
           else audio = graph;
         }),
       ]);
-      if (stale() || !audio || !stream) return;
+      if (!currentSelection() || !audio || !stream) return;
       audio.attachMicrophone(stream);
       stream
         .getAudioTracks()[0]

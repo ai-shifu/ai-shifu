@@ -168,6 +168,11 @@ jest.mock('markdown-flow-ui/renderer', () => ({
           }}
         />
         {renderInputActions?.({
+          ...jest
+            .requireActual<
+              typeof import('@/components/dictation/textarea-selection')
+            >('@/components/dictation/textarea-selection')
+            .textareaSelection(field),
           value,
           disabled: !!disabled,
           insertText: text => {

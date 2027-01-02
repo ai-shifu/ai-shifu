@@ -1339,7 +1339,7 @@ const ListenModeSlideRenderer = ({
     item => item.element_bid === inputTarget?.blockBid,
   );
   const savedImages = splitInteractionImages(answerItem?.user_input).images;
-  const { imageInput, images } = useLearnerImages(
+  const { imageInput } = useLearnerImages(
     `${lessonId}:${inputTarget?.blockBid ?? ''}`,
     'answer',
     previewMode,
@@ -2630,7 +2630,6 @@ const ListenModeSlideRenderer = ({
                       elementBid: answerItem.element_bid,
                       preview: previewMode,
                     }}
-                    attachments={images}
                   />
                 )
               : undefined

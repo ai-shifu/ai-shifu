@@ -8,10 +8,12 @@ import styles from './DictationBar.module.scss';
 type Dictation = ReturnType<typeof useDictation>;
 
 export function DictateButton({
+  buttonRef,
   start,
   disabled,
   answer = false,
 }: {
+  buttonRef?: React.Ref<HTMLButtonElement>;
   start: Dictation['start'];
   disabled: boolean;
   answer?: boolean;
@@ -21,7 +23,7 @@ export function DictateButton({
     <button
       type='button'
       className={styles.mic}
-      data-dictate-button
+      ref={buttonRef}
       disabled={disabled}
       aria-label={
         answer

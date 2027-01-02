@@ -466,6 +466,52 @@ test('the answer microphone yields to a pending Live voice session', async ({
 test.describe('Submitting answers on a phone', () => {
   test.use(layouts.phone);
 
+  test('changing a choice in Listen stops recording before upload', async ({
+    page,
+  }) => {
+    const { draft, mic, stop, uploads, answers, capture } = await openAnswer(
+      page,
+      'listen',
+      { content: mixedPrompt },
+    );
+    await draft.fill('Keep my answer');
+    await mic.tap();
+    await waitForRecording(stop);
+    await page.getByText('Second option', { exact: true }).tap();
+    await expect(mic).toBeEnabled();
+    await expect(
+      page.getByRole('checkbox', { name: 'Second option' }),
+    ).toBeChecked();
+    await expect(draft).toHaveValue('Keep my answer');
+    await expect.poll(capture).toEqual({ opens: 1, stops: 1 });
+    expect(uploads).toEqual([]);
+    expect(answers).toEqual([]);
+  });
+
+  test('a file picker returning during transcription cancels the pending edit', async ({
+    page,
+  }) => {
+    const held = heldTranscript();
+    const { draft, mic, stop, uploads, answers } = await openAnswer(
+      page,
+      'read',
+      { transcribe: held.transcribe },
+    );
+    await draft.fill('My draft');
+    await mic.tap();
+    await waitForRecording(stop);
+    await stop.tap();
+    await expect.poll(() => uploads.length).toBe(1);
+    await page.locator('input[type=file]').setInputFiles(image);
+    await expect(mic).toBeEnabled();
+    await held.respond();
+    await expect(
+      page.getByRole('img', { name: 'Attached image 1' }),
+    ).toBeVisible();
+    await expect(draft).toHaveValue('My draft');
+    expect(answers).toEqual([]);
+  });
+
   test('keeps a new selection when a transcript arrives late', async ({
     page,
   }) => {
