@@ -35,7 +35,7 @@ _STATE_KEYS = {
 }
 
 
-def _post(client: dict, path: str, body: dict) -> dict:
+def _post(client: dict, path: str, body: object) -> dict:
     return client["client"].post(path, json=body).get_json(force=True)
 
 
@@ -164,6 +164,64 @@ def test_an_unknown_field_or_a_value_that_is_not_a_boolean_writes_nothing(
     payload = _post(admin_billing_client, path, body)
 
     assert payload["code"] != 0
+    assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
+    clear_draft.assert_not_called()
+    post_auth.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [_GRANTS, "/api/admin/billing/entitlements/creator-1"],
+)
+@pytest.mark.parametrize(
+    "body",
+    [
+        ["branding_enabled"],
+        ["creator_bid"],
+        [1],
+        "abc",
+        1,
+        True,
+    ],
+)
+def test_a_non_object_grant_body_is_rejected_as_a_param_error(
+    path: str,
+    body: object,
+    admin_billing_client: dict,
+    post_auth: Mock,
+    clear_draft: Mock,
+) -> None:
+    payload = _post(admin_billing_client, path, body)
+
+    assert payload["code"] == ERROR_CODE["server.common.paramsError"]
+    assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
+    clear_draft.assert_not_called()
+    post_auth.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "path",
+    [_GRANTS, "/api/admin/billing/entitlements/creator-1"],
+)
+@pytest.mark.parametrize(
+    "raw_body",
+    ["[]", '""', "0", "false", "null", "", "{bad"],
+)
+def test_a_falsy_missing_or_malformed_grant_body_is_rejected_as_a_param_error(
+    path: str,
+    raw_body: str,
+    admin_billing_client: dict,
+    post_auth: Mock,
+    clear_draft: Mock,
+) -> None:
+    payload = (
+        admin_billing_client["client"]
+        .post(path, data=raw_body, content_type="application/json")
+        .get_json(force=True)
+    )
+
+    assert payload["code"] == ERROR_CODE["server.common.paramsError"]
+    assert payload["message"].endswith("payload")
     assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
     clear_draft.assert_not_called()
     post_auth.assert_not_called()

@@ -41,9 +41,16 @@ def _parse_entitlement_flags(payload: dict[str, object]) -> dict[str, bool]:
     }
 
 
+def _require_object_payload(payload: object) -> dict[str, object]:
+    """Reject a grant body that is not a JSON object."""
+    if not isinstance(payload, dict):
+        raise_param_error("payload")
+    return payload
+
+
 def grant_admin_creator_entitlements(
     app: Flask,
-    payload: dict[str, object],
+    payload: object,
 ) -> dict[str, object]:
     """Grant entitlements to the creator an operator names by bid or by contact.
 
@@ -52,6 +59,7 @@ def grant_admin_creator_entitlements(
     creator runs after that commit. Returns the entitlement state with the
     resolved ``creator_bid``, which the console needs for its follow-up calls.
     """
+    payload = _require_object_payload(payload)
     if set(payload) - {*_GRANT_TARGET_FIELDS, *ENTITLEMENT_FLAG_FIELDS}:
         raise_param_error("payload")
     creator_mobile = str(payload.get("creator_mobile") or "")
@@ -88,9 +96,10 @@ def grant_admin_creator_entitlements(
 def grant_admin_entitlements_to_creator(
     app: Flask,
     creator_bid: str,
-    payload: dict[str, object],
+    payload: object,
 ) -> BillingEntitlementsDTO:
     """Grant entitlements to an existing creator named by bid."""
+    payload = _require_object_payload(payload)
     if set(payload) - set(ENTITLEMENT_FLAG_FIELDS):
         raise_param_error("payload")
     state = grant_creator_manual_entitlement(
