@@ -32,7 +32,13 @@ from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
 from flaskr.service.learn.models import LearnGeneratedElement
 from flaskr.service.metering.models import BillUsageRecord
 from flaskr.service.order.consts import LEARN_STATUS_IN_PROGRESS, LEARN_STATUS_RESET
-from flaskr.service.shifu.consts import ASK_MODE_DISABLE, ASK_MODE_ENABLE
+from flaskr.service.shifu.consts import (
+    ASK_MODE_DISABLE,
+    ASK_MODE_ENABLE,
+    UNIT_TYPE_VALUE_GUEST,
+    UNIT_TYPE_VALUE_NORMAL,
+    UNIT_TYPE_VALUE_TRIAL,
+)
 from flaskr.service.shifu.models import AiCourseAuth, DraftShifu, PublishedShifu
 from flaskr.service.shifu.shifu_publish_funcs import publish_shifu_draft
 from flaskr.service.user.repository import create_user_entity
@@ -581,26 +587,34 @@ def test_answer_requires_an_editable_non_system_input(
     lesson.provider.assert_not_called()
 
 
-@pytest.mark.parametrize("paid", [False, True], ids=["free", "deleted-order"])
+@pytest.mark.parametrize(
+    ("price", "lesson_type", "allowed"),
+    [
+        pytest.param(0, UNIT_TYPE_VALUE_NORMAL, True, id="free"),
+        pytest.param(10, UNIT_TYPE_VALUE_NORMAL, False, id="deleted-order"),
+        pytest.param(10, UNIT_TYPE_VALUE_TRIAL, True, id="trial"),
+        pytest.param(10, UNIT_TYPE_VALUE_GUEST, True, id="guest"),
+        pytest.param(10, 499, False, id="unknown-type"),
+    ],
+)
 @pytest.mark.parametrize("lesson", [False], indirect=True)
-def test_full_lesson_dictation_matches_ordinary_access(
-    lesson: Lesson, paid: bool
+def test_dictation_matches_ordinary_lesson_access(
+    lesson: Lesson, price: int, lesson_type: int, allowed: bool
 ) -> None:
     from flaskr.service.order.consts import ORDER_STATUS_SUCCESS
     from flaskr.service.order.models import Order
-    from flaskr.service.shifu.consts import UNIT_TYPE_VALUE_NORMAL
     from flaskr.service.shifu.models import PublishedOutlineItem
 
     with lesson.app.app_context(), unit_of_work():
         course = PublishedShifu.query.filter_by(
             shifu_bid=lesson.course, deleted=0
         ).one()
-        course.price = 10 if paid else 0
+        course.price = price
         outline = PublishedOutlineItem.query.filter_by(
             shifu_bid=lesson.course, outline_item_bid=lesson.outline, deleted=0
         ).one()
-        outline.type = UNIT_TYPE_VALUE_NORMAL
-        if paid:
+        outline.type = lesson_type
+        if price:
             db.session.add(
                 Order(
                     order_bid=uuid4().hex,
@@ -612,12 +626,12 @@ def test_full_lesson_dictation_matches_ordinary_access(
             )
 
     response = lesson.upload().get_json()
-    if paid:
-        assert response["code"] != 0
+    if allowed:
+        assert response.get("data") == {"text": "Editable text."}
+    else:
+        assert response["code"] == ERROR_CODE["server.order.courseNotPaid"]
         lesson.redis.eval.assert_not_called()
         lesson.provider.assert_not_called()
-    else:
-        assert response.get("data") == {"text": "Editable text."}
 
 
 @pytest.mark.parametrize("case", ["revoked_preview", "reset", "completed", "advanced"])

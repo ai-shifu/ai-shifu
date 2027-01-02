@@ -35,6 +35,7 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_ask_conversation_context,
 )
+from flaskr.service.learn.exceptions import PaidError
 from flaskr.service.learn.gemini_live_token import (
     GEMINI_LIVE_CONSTRAINED_ENDPOINT,
     GEMINI_LIVE_TOKEN_CONNECT_SECONDS,
@@ -47,11 +48,7 @@ from flaskr.service.learn.gemini_live_token import (
     build_gemini_live_history_message,
     mint_gemini_live_ephemeral_token,
 )
-from flaskr.service.learn.learn_dtos import (
-    LearnOutlineItemInfoDTO,
-    OutlineType,
-)
-from flaskr.service.learn.learn_funcs import load_outline_item_tree_access
+from flaskr.service.learn.lesson_access import require_requested_lesson_access
 from flaskr.service.learn.lesson_request import (
     lesson_ask_info as _lesson_ask_info,
 )
@@ -159,18 +156,6 @@ def _validate_token_deadlines(
         raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
 
 
-def _find_outline_item(
-    items: list[LearnOutlineItemInfoDTO], outline_bid: str
-) -> LearnOutlineItemInfoDTO | None:
-    for item in items:
-        if item.bid == outline_bid:
-            return item
-        found = _find_outline_item(list(item.children or []), outline_bid)
-        if found is not None:
-            return found
-    return None
-
-
 def _require_course_access(
     app: Flask,
     *,
@@ -181,14 +166,16 @@ def _require_course_access(
 ) -> None:
     if preview_mode:
         require_shifu_preview_permission(app, user_bid, shifu_bid)
-    access = load_outline_item_tree_access(app, shifu_bid, user_bid, preview_mode)
-    item = _find_outline_item(list(access.tree.outline_items or []), outline_bid)
-    if item is None:
-        raise_error("server.shifu.lessonNotFoundInCourse")
-    if not access.can_access_normal_lessons and item.type not in {
-        OutlineType.TRIAL,
-        OutlineType.GUEST,
-    }:
+    try:
+        require_requested_lesson_access(
+            app,
+            user_bid=user_bid,
+            shifu_bid=shifu_bid,
+            outline_bid=outline_bid,
+            preview_mode=preview_mode,
+        )
+    except PaidError:
+        # PaidError carries the message key; Live answers with the localized text.
         raise_error("server.order.courseNotPaid")
 
 

@@ -7,7 +7,7 @@ import queue
 import time
 import uuid
 from collections.abc import Iterator
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from typing import Literal
 
 from flask import Flask, has_request_context, request
@@ -351,25 +351,10 @@ def available_ask_mode(
     return interaction_mode
 
 
-@dataclass(frozen=True)
-class OutlineItemTreeAccess:
-    """The visible outline tree and the access decided from the same course and order."""
-
-    tree: LearnOutlineItemsWithBannerInfoDTO
-    can_access_normal_lessons: bool
-
-
 def get_outline_item_tree(
     app: Flask, shifu_bid: str, user_bid: str, preview_mode: bool
 ) -> LearnOutlineItemsWithBannerInfoDTO:
     """Return outline item tree."""
-    return load_outline_item_tree_access(app, shifu_bid, user_bid, preview_mode).tree
-
-
-def load_outline_item_tree_access(
-    app: Flask, shifu_bid: str, user_bid: str, preview_mode: bool
-) -> OutlineItemTreeAccess:
-    """Load the visible outline tree and whether its normal lessons are open."""
     with app.app_context():
         outline_type_map = {
             UNIT_TYPE_VALUE_TRIAL: OutlineType.TRIAL,
@@ -405,8 +390,6 @@ def load_outline_item_tree_access(
                 .first()
             )
             is_paid = bool(buy_record)
-        # A free course opens its normal lessons without an order, but is not "paid".
-        can_access_normal_lessons = is_paid or (shifu.price or 0) <= 0
         struct = (
             struct_model.query.filter(
                 struct_model.shifu_bid == shifu_bid, struct_model.deleted == 0
@@ -558,14 +541,11 @@ def load_outline_item_tree_access(
         add_lesson_banner = banner_info and banner_info.show_lesson_banner == 1
 
         if not add_banner and not add_lesson_banner:
-            return OutlineItemTreeAccess(
-                tree=LearnOutlineItemsWithBannerInfoDTO(
-                    banner_info=banner_info_dto,
-                    outline_items=outline_items,
-                    title_language=get_demo_course_title_language(shifu_bid),
-                    content_language=get_demo_course_content_language(shifu_bid),
-                ),
-                can_access_normal_lessons=can_access_normal_lessons,
+            return LearnOutlineItemsWithBannerInfoDTO(
+                banner_info=banner_info_dto,
+                outline_items=outline_items,
+                title_language=get_demo_course_title_language(shifu_bid),
+                content_language=get_demo_course_content_language(shifu_bid),
             )
         if not is_paid and add_banner:
             banner_info_dto = LearnBannerInfoDTO(
@@ -575,14 +555,11 @@ def load_outline_item_tree_access(
                 pop_up_confirm_text=_("server.banner.bannerPopUpConfirmText"),
                 pop_up_cancel_text=_("server.banner.bannerPopUpCancelText"),
             )
-        return OutlineItemTreeAccess(
-            tree=LearnOutlineItemsWithBannerInfoDTO(
-                banner_info=banner_info_dto,
-                outline_items=outline_items,
-                title_language=get_demo_course_title_language(shifu_bid),
-                content_language=get_demo_course_content_language(shifu_bid),
-            ),
-            can_access_normal_lessons=can_access_normal_lessons,
+        return LearnOutlineItemsWithBannerInfoDTO(
+            banner_info=banner_info_dto,
+            outline_items=outline_items,
+            title_language=get_demo_course_title_language(shifu_bid),
+            content_language=get_demo_course_content_language(shifu_bid),
         )
 
 
@@ -1915,10 +1892,8 @@ def stream_generated_block_audio(
         if not generated_block:
             raise_error("server.learn.generatedBlockNotFound")
 
-        from flaskr.service.learn.agent.lesson_entry import (
-            require_requested_lesson_access,
-        )
         from flaskr.service.learn.agent.session_store import load_lesson_attempt_source
+        from flaskr.service.learn.lesson_access import require_requested_lesson_access
         from flaskr.service.learn.preview_permissions import (
             require_shifu_preview_permission,
         )

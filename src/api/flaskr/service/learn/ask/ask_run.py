@@ -58,12 +58,12 @@ from flaskr.service.learn.ask.memory_writer import (
 )
 from flaskr.service.learn.const import INPUT_TYPE_ASK
 from flaskr.service.learn.elements.queries import _load_latest_active_element_row
-from flaskr.service.learn.exceptions import PaidError
 from flaskr.service.learn.langfuse_naming import (
     build_langfuse_span_name,
     build_langfuse_trace_name,
 )
 from flaskr.service.learn.learn_dtos import GeneratedType
+from flaskr.service.learn.lesson_access import require_lesson_access
 from flaskr.service.learn.models import (
     LearnGeneratedBlock,
     LearnGeneratedElement,
@@ -71,12 +71,7 @@ from flaskr.service.learn.models import (
 )
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
 from flaskr.service.memory.api import load_memory
-from flaskr.service.order.consts import (
-    LEARN_STATUS_NOT_STARTED,
-    ORDER_STATUS_SUCCESS,
-)
-from flaskr.service.order.models import Order
-from flaskr.service.shifu.consts import UNIT_TYPE_VALUE_NORMAL
+from flaskr.service.order.consts import LEARN_STATUS_NOT_STARTED
 from flaskr.service.shifu.models import (
     DraftOutlineItem,
     DraftShifu,
@@ -232,8 +227,7 @@ def ask_events(
     )
     context = None
     try:
-        if not preview_mode:
-            _require_purchase(user_bid, requested.course, requested.outline)
+        require_lesson_access(app, requested, user_bid=user_bid)
         resolved = resolve_lesson_source(
             app,
             user_bid=user_bid,
@@ -571,29 +565,6 @@ def _wait_for_pending_anchor(
             context._stop_event.wait(delay)
         else:
             time.sleep(delay)
-
-
-def _require_purchase(
-    user_bid: str,
-    shifu_info: DraftShifu | PublishedShifu,
-    outline_info: DraftOutlineItem | PublishedOutlineItem,
-) -> None:
-    if (
-        outline_info.type != UNIT_TYPE_VALUE_NORMAL
-        or not shifu_info.price
-        or shifu_info.price <= 0
-    ):
-        return
-    if (
-        Order.query.filter(
-            Order.user_bid == user_bid,
-            Order.shifu_bid == shifu_info.shifu_bid,
-            Order.status == ORDER_STATUS_SUCCESS,
-            Order.deleted == 0,
-        ).first()
-        is None
-    ):
-        raise PaidError
 
 
 def _current_attend(
