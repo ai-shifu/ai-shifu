@@ -39,21 +39,10 @@ def resolve_admin_entitlement_grant_target(
     created_new_user = False
     should_grant_demo_permissions = False
     if existing_aggregate is None:
-        target_aggregate, created_new_user = repository.ensure_user_for_identifier(
-            app,
-            provider=contact_type,
-            identifier=normalized_creator_contact,
-            defaults={
-                "identify": normalized_creator_contact,
-                "nickname": "",
-                "state": user_consts.USER_STATE_REGISTERED,
-            },
-        )
+        raise_error("server.user.userNotFound")
+    target_aggregate = existing_aggregate
+    if existing_aggregate.state == user_consts.USER_STATE_UNREGISTERED:
         should_grant_demo_permissions = True
-    else:
-        target_aggregate = existing_aggregate
-        if existing_aggregate.state == user_consts.USER_STATE_UNREGISTERED:
-            should_grant_demo_permissions = True
 
     target_user_bid = str(target_aggregate.user_bid or "").strip()
     if not target_user_bid:

@@ -944,7 +944,7 @@ class TestAdminBillingRoutes:
         response = client.post(
             "/api/admin/billing/entitlements/grants",
             json={
-                "creator_mobile": "13800138000",
+                "creator_mobile": "13800138001",
                 "branding_enabled": True,
                 "custom_domain_enabled": True,
                 "custom_wechat_enabled": False,
@@ -960,7 +960,7 @@ class TestAdminBillingRoutes:
 
         with app.app_context():
             entity = (
-                UserInfo.query.filter(UserInfo.user_identify == "13800138000")
+                UserInfo.query.filter(UserInfo.user_identify == "13800138001")
                 .order_by(UserInfo.id.asc())
                 .first()
             )
@@ -980,6 +980,24 @@ class TestAdminBillingRoutes:
         app = admin_billing_client["app"]
         client = admin_billing_client["client"]
         _set_login_methods(monkeypatch, "google")
+        with app.app_context():
+            create_user_entity(
+                user_bid="email-teacher",
+                identify="teacher@example.com",
+                nickname="Email Teacher",
+                state=1102,
+            )
+            upsert_credential(
+                app,
+                user_bid="email-teacher",
+                provider_name="email",
+                subject_id="teacher@example.com",
+                subject_format="email",
+                identifier="teacher@example.com",
+                metadata={},
+                verified=True,
+            )
+            dao.db.session.commit()
 
         response = client.post(
             "/api/admin/billing/entitlements/grants",
@@ -1021,8 +1039,27 @@ class TestAdminBillingRoutes:
         admin_billing_client: object,
         monkeypatch: object,
     ) -> None:
+        app = admin_billing_client["app"]
         client = admin_billing_client["client"]
         _set_login_methods(monkeypatch, "google")
+        with app.app_context():
+            create_user_entity(
+                user_bid="email-teacher",
+                identify="teacher@example.com",
+                nickname="Email Teacher",
+                state=1102,
+            )
+            upsert_credential(
+                app,
+                user_bid="email-teacher",
+                provider_name="email",
+                subject_id="teacher@example.com",
+                subject_format="email",
+                identifier="teacher@example.com",
+                metadata={},
+                verified=True,
+            )
+            dao.db.session.commit()
 
         first = client.post(
             "/api/admin/billing/entitlements/grants",
@@ -1112,7 +1149,7 @@ class TestAdminBillingRoutes:
         client.post(
             "/api/admin/billing/entitlements/grants",
             json={
-                "creator_mobile": "13800138000",
+                "creator_mobile": "13800138001",
                 "branding_enabled": True,
                 "custom_domain_enabled": False,
                 "custom_wechat_enabled": False,
@@ -1122,7 +1159,7 @@ class TestAdminBillingRoutes:
         client.post(
             "/api/admin/billing/entitlements/grants",
             json={
-                "creator_mobile": "13800138001",
+                "creator_mobile": "13800138002",
                 "branding_enabled": False,
                 "custom_domain_enabled": False,
                 "custom_wechat_enabled": False,
@@ -1137,7 +1174,7 @@ class TestAdminBillingRoutes:
 
         assert payload["code"] == 0
         assert payload["data"]["total"] == 1
-        assert payload["data"]["items"][0]["creator_mobile"] == "13800138000"
+        assert payload["data"]["items"][0]["creator_mobile"] == "13800138001"
         assert payload["data"]["items"][0]["branding_enabled"] is True
 
     def test_admin_billing_customization_draft_routes_round_trip(

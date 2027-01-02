@@ -2,16 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
-from flaskr.service.billing import admin_entitlement_grants, customization
-from flaskr.service.billing.customization import (
-    build_admin_creator_customization_draft,
-    save_admin_creator_customization_draft,
-)
+from flaskr.service.billing import admin_entitlement_grants
 from flaskr.service.billing.models import BillingEntitlement
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.user import utils as user_utils
@@ -29,6 +24,7 @@ _GRANT_FLOW = admin_entitlement_grants
 
 _GRANTS = "/api/admin/billing/entitlements/grants"
 _NEW_MOBILE = "13800138000"
+_EXISTING_MOBILE = "13800138001"
 _STATE_KEYS = {
     "branding_enabled",
     "custom_domain_enabled",
@@ -174,22 +170,7 @@ def test_an_unknown_field_or_a_value_that_is_not_a_boolean_writes_nothing(
     post_auth.assert_not_called()
 
 
-def test_a_rejected_flag_also_undoes_the_account_made_for_a_new_contact(
-    admin_billing_client: dict, post_auth: Mock, clear_draft: Mock
-) -> None:
-    payload = _post(
-        admin_billing_client,
-        _GRANTS,
-        {"creator_mobile": _NEW_MOBILE, "branding_enabled": "maybe"},
-    )
-
-    assert payload["code"] != 0
-    assert _user_bid_for(admin_billing_client["app"], _NEW_MOBILE) is None
-    clear_draft.assert_not_called()
-    post_auth.assert_not_called()
-
-
-def test_a_failed_grant_undoes_the_account_made_for_a_new_contact(
+def test_a_failed_grant_for_an_existing_contact_writes_nothing(
     admin_billing_client: dict,
     post_auth: Mock,
     clear_draft: Mock,
@@ -204,133 +185,44 @@ def test_a_failed_grant_undoes_the_account_made_for_a_new_contact(
     payload = _post(
         admin_billing_client,
         _GRANTS,
-        {"creator_mobile": _NEW_MOBILE, "branding_enabled": True},
+        {"creator_mobile": _EXISTING_MOBILE, "branding_enabled": True},
     )
 
     assert payload["code"] == 9999
+    assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
+    clear_draft.assert_not_called()
+    post_auth.assert_not_called()
+
+
+def test_a_grant_for_a_contact_without_an_account_is_rejected(
+    admin_billing_client: dict, post_auth: Mock, clear_draft: Mock
+) -> None:
+    payload = _post(
+        admin_billing_client,
+        _GRANTS,
+        {"creator_mobile": _NEW_MOBILE, "branding_enabled": True},
+    )
+
+    assert payload["code"] == ERROR_CODE["server.user.userNotFound"]
     assert _user_bid_for(admin_billing_client["app"], _NEW_MOBILE) is None
     clear_draft.assert_not_called()
     post_auth.assert_not_called()
 
 
-def test_a_new_contact_gets_an_account_then_the_draft_is_cleared_then_post_auth_runs(
-    admin_billing_client: dict, post_auth: Mock, clear_draft: Mock
+def test_a_grant_for_an_existing_contact_still_succeeds(
+    admin_billing_client: dict,
 ) -> None:
-    app = admin_billing_client["app"]
-    calls = Mock()
-    calls.attach_mock(clear_draft, "clear_draft")
-    calls.attach_mock(post_auth, "post_auth")
-
     payload = _post(
         admin_billing_client,
         _GRANTS,
-        {"creator_mobile": _NEW_MOBILE, "custom_domain_enabled": True},
+        {"creator_mobile": _EXISTING_MOBILE, "branding_enabled": True},
     )
 
-    creator_bid = _user_bid_for(app, _NEW_MOBILE)
-    assert creator_bid
-    assert payload["data"]["creator_bid"] == creator_bid
-    assert _flags(payload["data"]) == (False, True, False, False)
-    assert [call[0] for call in calls.mock_calls] == ["clear_draft", "post_auth"]
-    clear_draft.assert_called_once_with(app, creator_bid="", creator_mobile=_NEW_MOBILE)
-    post_auth.assert_called_once_with(
-        app,
-        user_id=creator_bid,
-        source="billing_admin_entitlement_grant",
-        created_new_user=True,
-    )
-
-
-class _FakeSaasConfigFuncs:
-    @dataclass
-    class SaasUserConfigCreateDTO:
-        user_bid: str
-        key: str
-        value: str
-        is_encrypted: int | bool = 0
-        remark: str = ""
-
-    def __init__(self) -> None:
-        self._by_user_key: dict[tuple[str, str], str] = {}
-
-    def create_or_update_saas_user_config(self, app: object, dto: object) -> None:
-        del app
-        self._by_user_key[(dto.user_bid, dto.key)] = dto.value
-
-    def get_sass_config(self, user_bid: str, key: str, default: str = "") -> str:
-        return self._by_user_key.get((user_bid, key), default)
-
-    def soft_delete_saas_user_config(
-        self, app: object, user_bid: str, key: str
-    ) -> None:
-        del app
-        self._by_user_key.pop((user_bid, key), None)
-
-
-@pytest.fixture
-def draft_store(monkeypatch: pytest.MonkeyPatch) -> _FakeSaasConfigFuncs:
-    store = _FakeSaasConfigFuncs()
-    monkeypatch.setattr(customization, "_saas_funcs", lambda *_args, **_kwargs: store)
-    monkeypatch.setattr(
-        admin_entitlement_grants,
-        "clear_admin_creator_customization_draft",
-        customization.clear_admin_creator_customization_draft,
-    )
-    return store
-
-
-def test_a_contact_only_grant_clears_the_pre_registration_mobile_draft(
-    admin_billing_client: dict, draft_store: _FakeSaasConfigFuncs
-) -> None:
-    app = admin_billing_client["app"]
-    save_admin_creator_customization_draft(
-        app,
-        creator_mobile=_NEW_MOBILE,
-        payload={"note": "pre-registration branding draft", "branding_enabled": True},
-    )
-    saved = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
-    assert saved["note"] == "pre-registration branding draft"
-
-    payload = _post(
-        admin_billing_client,
-        _GRANTS,
-        {"creator_mobile": _NEW_MOBILE, "branding_enabled": True},
-    )
-
-    leftover = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
-    mobile_owner, mobile_key = customization._admin_draft_storage_identity(
-        creator_mobile=_NEW_MOBILE
-    )
     assert payload["code"] == 0
-    assert leftover["note"] == ""
-    assert leftover["branding_enabled"] is False
-    assert (mobile_owner, mobile_key) not in draft_store._by_user_key
-
-
-def test_a_bid_grant_still_clears_the_creator_draft(
-    admin_billing_client: dict, draft_store: _FakeSaasConfigFuncs
-) -> None:
-    app = admin_billing_client["app"]
-    save_admin_creator_customization_draft(
-        app,
-        creator_bid="creator-1",
-        payload={"note": "existing creator draft", "branding_enabled": True},
-    )
-
-    payload = _post(
-        admin_billing_client,
-        _GRANTS,
-        {"creator_bid": "creator-1", "branding_enabled": True},
-    )
-
-    leftover = build_admin_creator_customization_draft(app, creator_bid="creator-1")
-    creator_owner, creator_key = customization._admin_draft_storage_identity(
-        creator_bid="creator-1"
-    )
-    assert payload["code"] == 0
-    assert leftover["note"] == ""
-    assert leftover["branding_enabled"] is False
-    assert (creator_owner, creator_key) not in draft_store._by_user_key
+    assert payload["data"]["creator_bid"] == "creator-1"
+    assert _flags(payload["data"]) == (True, False, False, False)
+    assert _entitlement_count(admin_billing_client["app"], "creator-1") == 1
+    assert _user_bid_for(admin_billing_client["app"], _EXISTING_MOBILE) == "creator-1"
 
 
 def test_a_grant_is_kept_when_post_auth_fails(
@@ -343,12 +235,11 @@ def test_a_grant_is_kept_when_post_auth_fails(
         _post(
             admin_billing_client,
             _GRANTS,
-            {"creator_mobile": _NEW_MOBILE, "branding_enabled": True},
+            {"creator_mobile": _EXISTING_MOBILE, "branding_enabled": True},
         )
 
-    creator_bid = _user_bid_for(app, _NEW_MOBILE)
-    assert creator_bid
-    assert _entitlement_count(app, creator_bid) == 1
+    assert _user_bid_for(app, _EXISTING_MOBILE) == "creator-1"
+    assert _entitlement_count(app, "creator-1") == 1
 
 
 def test_the_per_creator_endpoint_grants_without_the_account_steps(
