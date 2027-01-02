@@ -594,6 +594,7 @@ export type AdminBillingEntitlementGrantPayload = {
   custom_domain_enabled: boolean;
   custom_wechat_enabled: boolean;
   custom_payment_enabled: boolean;
+  clear_draft?: boolean;
 };
 
 export type AdminBillingCustomizationDraft = {

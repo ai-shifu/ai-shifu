@@ -6,7 +6,12 @@ from typing import TYPE_CHECKING
 from unittest.mock import Mock
 
 import pytest
-from flaskr.service.billing import admin_entitlement_grants
+from flaskr.service.billing import admin_entitlement_grants, customization
+from flaskr.service.billing.customization import (
+    build_admin_creator_customization_draft,
+    clear_admin_creator_customization_draft,
+    save_admin_creator_customization_draft,
+)
 from flaskr.service.billing.models import BillingEntitlement
 from flaskr.service.common.models import ERROR_CODE, AppError
 from flaskr.service.user import utils as user_utils
@@ -266,6 +271,146 @@ def test_a_failed_grant_undoes_the_account_made_for_a_new_contact(
     post_auth.assert_not_called()
 
 
+class _MemoryDraftStore:
+    class SaasUserConfigCreateDTO:
+        def __init__(
+            self,
+            user_bid: str,
+            key: str,
+            value: str,
+            is_encrypted: int | bool = 0,
+            remark: str = "",
+        ) -> None:
+            self.user_bid = user_bid
+            self.key = key
+            self.value = value
+            self.is_encrypted = is_encrypted
+            self.remark = remark
+
+    def __init__(self) -> None:
+        self._by_user_key: dict[tuple[str, str], str] = {}
+
+    def create_or_update_saas_user_config(self, app: object, dto: object) -> None:
+        del app
+        self._by_user_key[(dto.user_bid, dto.key)] = dto.value
+
+    def get_sass_config(self, user_bid: str, key: str, default: str = "") -> str:
+        return self._by_user_key.get((user_bid, key), default)
+
+    def soft_delete_saas_user_config(
+        self, app: object, user_bid: str, key: str
+    ) -> None:
+        del app
+        self._by_user_key.pop((user_bid, key), None)
+
+
+@pytest.fixture
+def live_drafts(monkeypatch: pytest.MonkeyPatch) -> _MemoryDraftStore:
+    store = _MemoryDraftStore()
+    monkeypatch.setattr(customization, "_saas_funcs", lambda **_kwargs: store)
+    monkeypatch.setattr(
+        admin_entitlement_grants,
+        "clear_admin_creator_customization_draft",
+        customization.clear_admin_creator_customization_draft,
+    )
+    return store
+
+
+def test_a_dialog_contact_grant_keeps_the_contact_draft_until_follow_up_writes_succeed(
+    admin_billing_client: dict, live_drafts: _MemoryDraftStore
+) -> None:
+    del live_drafts
+    app = admin_billing_client["app"]
+    save_admin_creator_customization_draft(
+        app,
+        creator_mobile=_NEW_MOBILE,
+        payload={
+            "note": "setup note before payment verification",
+            "custom_payment_enabled": True,
+        },
+    )
+
+    payload = _post(
+        admin_billing_client,
+        _GRANTS,
+        {
+            "creator_mobile": _NEW_MOBILE,
+            "custom_payment_enabled": True,
+            "clear_draft": False,
+        },
+    )
+
+    leftover = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    reloaded = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    assert payload["code"] == 0
+    assert _user_bid_for(app, _NEW_MOBILE)
+    assert leftover["note"] == "setup note before payment verification"
+    assert leftover["custom_payment_enabled"] is True
+    assert reloaded["note"] == "setup note before payment verification"
+
+    creator_bid = str(payload["data"]["creator_bid"])
+    clear_admin_creator_customization_draft(app, creator_bid=creator_bid)
+    still_under_contact = build_admin_creator_customization_draft(
+        app, creator_mobile=_NEW_MOBILE
+    )
+    assert still_under_contact["note"] == "setup note before payment verification"
+
+    clear_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    cleared = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    assert cleared["note"] == ""
+
+
+def test_a_contact_grant_clears_the_draft_saved_under_that_contact(
+    admin_billing_client: dict, live_drafts: _MemoryDraftStore
+) -> None:
+    del live_drafts
+    app = admin_billing_client["app"]
+    save_admin_creator_customization_draft(
+        app,
+        creator_mobile=_NEW_MOBILE,
+        payload={"note": "pre-registration branding draft", "branding_enabled": True},
+    )
+    saved = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    assert saved["note"] == "pre-registration branding draft"
+
+    payload = _post(
+        admin_billing_client,
+        _GRANTS,
+        {"creator_mobile": _NEW_MOBILE, "branding_enabled": True},
+    )
+
+    leftover = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    assert payload["code"] == 0
+    assert _user_bid_for(app, _NEW_MOBILE)
+    assert leftover["note"] == ""
+    assert leftover["branding_enabled"] is False
+
+
+def test_a_creator_id_grant_clears_the_draft_saved_under_that_creator_id(
+    admin_billing_client: dict, live_drafts: _MemoryDraftStore
+) -> None:
+    del live_drafts
+    app = admin_billing_client["app"]
+    save_admin_creator_customization_draft(
+        app,
+        creator_bid="creator-1",
+        payload={"note": "existing creator draft", "branding_enabled": True},
+    )
+    saved = build_admin_creator_customization_draft(app, creator_bid="creator-1")
+    assert saved["note"] == "existing creator draft"
+
+    payload = _post(
+        admin_billing_client,
+        _GRANTS,
+        {"creator_bid": "creator-1", "branding_enabled": True},
+    )
+
+    leftover = build_admin_creator_customization_draft(app, creator_bid="creator-1")
+    assert payload["code"] == 0
+    assert leftover["note"] == ""
+    assert leftover["branding_enabled"] is False
+
+
 def test_a_new_contact_gets_an_account_then_the_draft_is_cleared_then_post_auth_runs(
     admin_billing_client: dict, post_auth: Mock, clear_draft: Mock
 ) -> None:
@@ -285,9 +430,7 @@ def test_a_new_contact_gets_an_account_then_the_draft_is_cleared_then_post_auth_
     assert payload["data"]["creator_bid"] == creator_bid
     assert _flags(payload["data"]) == (False, True, False, False)
     assert [call[0] for call in calls.mock_calls] == ["clear_draft", "post_auth"]
-    clear_draft.assert_called_once_with(
-        app, creator_bid=creator_bid, creator_mobile=_NEW_MOBILE
-    )
+    clear_draft.assert_called_once_with(app, creator_bid="", creator_mobile=_NEW_MOBILE)
     post_auth.assert_called_once_with(
         app,
         user_id=creator_bid,
