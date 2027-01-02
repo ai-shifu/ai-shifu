@@ -415,6 +415,10 @@ export function AdminBillingEntitlementDialog({
   const lastDraftTargetRef = React.useRef('');
   const draftLoadTokenRef = React.useRef(0);
   const isApplyingDraftRef = React.useRef(false);
+  const pendingDraftDeletionTargetRef = React.useRef<{
+    creatorBid: string;
+    contact: string;
+  } | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
@@ -454,6 +458,7 @@ export function AdminBillingEntitlementDialog({
     draftHydratedRef.current = false;
     customizationLoadedRef.current = false;
     lastDraftTargetRef.current = '';
+    pendingDraftDeletionTargetRef.current = null;
     draftLoadTokenRef.current += 1;
   }, [initialConfigRecord, initialItem, open]);
 
@@ -806,6 +811,12 @@ export function AdminBillingEntitlementDialog({
         clear_draft: false,
       };
       const response = await api.grantAdminBillingEntitlement(payload);
+      if (!pendingDraftDeletionTargetRef.current) {
+        pendingDraftDeletionTargetRef.current = {
+          creatorBid: draftCreatorBid,
+          contact: normalizedCreatorIdentifier,
+        };
+      }
       const nextCreatorBid = String(
         (response as { creator_bid?: string } | undefined)?.creator_bid ||
           resolvedItem?.creator_bid ||
@@ -1095,11 +1106,16 @@ export function AdminBillingEntitlementDialog({
           note: note.trim(),
         });
       }
+      const draftDeletionTarget = pendingDraftDeletionTargetRef.current || {
+        creatorBid: draftCreatorBid,
+        contact: normalizedCreatorIdentifier,
+      };
       await api.deleteAdminBillingCustomizationDraft(
-        draftCreatorBid
-          ? { creator_bid: draftCreatorBid }
-          : { creator_mobile: normalizedCreatorIdentifier },
+        draftDeletionTarget.creatorBid
+          ? { creator_bid: draftDeletionTarget.creatorBid }
+          : { creator_mobile: draftDeletionTarget.contact },
       );
+      pendingDraftDeletionTargetRef.current = null;
       await mutate(isAdminBillingEntitlementsCacheKey);
       await mutate(isAdminBillingCustomizationCacheKey);
       if (!resolvedItem && nextCreatorBid) {

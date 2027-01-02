@@ -1257,6 +1257,72 @@ describe('AdminBillingOperationsConsole', () => {
     });
   });
 
+  test('retries a contact grant by deleting the original contact draft', async () => {
+    mockGrantAdminBillingEntitlement.mockResolvedValue({
+      creator_bid: 'creator-from-contact',
+      branding_enabled: false,
+      custom_domain_enabled: false,
+      custom_wechat_enabled: false,
+      custom_payment_enabled: false,
+    });
+    mockUpdateAdminBillingConfigStatus
+      .mockRejectedValueOnce(new Error('note write failed'))
+      .mockResolvedValue({});
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.open',
+      }),
+    );
+    await user.type(
+      screen.getByLabelText(
+        'module.billing.admin.entitlements.grant.fields.creatorMobile',
+      ),
+      '13800138000',
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mockUpdateAdminBillingConfigStatus).toHaveBeenCalled(),
+    );
+    expect(mockDeleteAdminBillingCustomizationDraft).not.toHaveBeenCalled();
+
+    const retrySubmit = await screen.findByRole('button', {
+      name: 'module.billing.admin.entitlements.grant.submit',
+    });
+    await waitFor(() => expect(retrySubmit).toBeEnabled());
+    await user.click(retrySubmit);
+
+    await waitFor(() =>
+      expect(mockDeleteAdminBillingCustomizationDraft).toHaveBeenCalledWith({
+        creator_mobile: '13800138000',
+      }),
+    );
+    expect(mockDeleteAdminBillingCustomizationDraft).not.toHaveBeenCalledWith({
+      creator_bid: 'creator-from-contact',
+    });
+  });
+
   test('rejects a malformed owner contact before calling the backend', async () => {
     mockEnvState.loginMethodsEnabled = ['google'];
     mockEnvState.defaultLoginMethod = 'google';
