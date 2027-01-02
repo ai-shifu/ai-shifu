@@ -31,7 +31,7 @@ def adjust_admin_billing_ledger(
         normalized_amount = to_decimal(amount)
     except Exception:
         raise_param_error("amount")
-    if normalized_amount == 0:
+    if not normalized_amount.is_finite() or normalized_amount == 0:
         raise_param_error("amount")
     if quantize_credit_amount(normalized_amount, precision=2) != normalized_amount:
         raise_param_error("amount")

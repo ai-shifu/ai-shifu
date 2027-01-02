@@ -15,7 +15,7 @@ from flaskr.service.billing.consts import (
     BILLING_ORDER_STATUS_PAID,
     BILLING_ORDER_TYPE_SUBSCRIPTION_START,
 )
-from flaskr.service.billing.models import BillingDailyUsageMetric
+from flaskr.service.billing.models import BillingDailyUsageMetric, CreditWallet
 from flaskr.service.billing.primitives import normalize_ledger_metadata
 from flaskr.service.billing.serializers import serialize_daily_usage_metric
 from flaskr.service.common.models import AppError
@@ -158,6 +158,10 @@ def test_operator_order_detail_distinguishes_invalid_or_missing_order(
         (0, "creator-1", ""),
         (1, "", ""),
         (1, "creator-1", "x" * 256),
+        ("Infinity", "creator-1", ""),
+        ("-Infinity", "creator-1", ""),
+        ("inf", "creator-1", ""),
+        ("NaN", "creator-1", ""),
     ],
 )
 def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_change(
@@ -166,12 +170,22 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
     note: str,
     admin_billing_client: dict,
 ) -> None:
-    with pytest.raises(AppError):
+    app = admin_billing_client["app"]
+    with app.app_context():
+        wallet_before = CreditWallet.query.filter_by(creator_bid="creator-1").one()
+        available_before = wallet_before.available_credits
+
+    with pytest.raises(AppError) as exc_info:
         admin_ledger_adjustments.adjust_admin_billing_ledger(
-            admin_billing_client["app"],
+            app,
             operator_user_bid="admin-test",
             payload={"creator_bid": creator, "amount": amount, "note": note},
         )
+
+    assert exc_info.value.code == 2001
+    with app.app_context():
+        wallet_after = CreditWallet.query.filter_by(creator_bid="creator-1").one()
+        assert wallet_after.available_credits == available_before
 
 
 @pytest.mark.parametrize(

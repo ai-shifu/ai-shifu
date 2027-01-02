@@ -586,6 +586,30 @@ class TestAdminBillingRoutes:
         assert payload["code"] == 2001
         assert payload["message"]
 
+    @pytest.mark.parametrize("amount", ["Infinity", "-Infinity", "inf", "NaN"])
+    def test_admin_billing_ledger_adjust_rejects_non_finite_amount(
+        self, admin_billing_client: object, amount: str
+    ) -> None:
+        client = admin_billing_client["client"]
+        app = admin_billing_client["app"]
+
+        response = client.post(
+            "/api/admin/billing/ledger/adjust",
+            json={
+                "creator_bid": "creator-1",
+                "amount": amount,
+                "note": "non-finite amount",
+            },
+        )
+        payload = response.get_json(force=True)
+
+        assert response.status_code == 200
+        assert payload["code"] == 2001
+        assert payload["message"]
+        with app.app_context():
+            wallet = CreditWallet.query.filter_by(creator_bid="creator-1").one()
+            assert wallet.available_credits == Decimal("110.0000000000")
+
     def test_admin_billing_campaign_routes_support_options_crud_and_status(
         self,
         admin_billing_client: object,
