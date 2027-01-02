@@ -724,6 +724,10 @@ under "Out of scope" so it can be decided separately.
   table cannot state exactly: the clock and the checkout key. The two
   hooks get their own tests for the branches the page tests never
   reached; they describe code that moved unchanged.
+- 2027-01-02: The unpublished `POST /api/admin/billing/entitlements/<creator_bid>`
+  and its `grant_admin_entitlements_to_creator` are removed. Only
+  `POST /api/admin/billing/entitlements/grants` is listed in
+  `capabilities.py` and called by the Web console.
 
 ## Outcomes & Retrospective
 
@@ -1319,8 +1323,7 @@ the previous state.
   `primitives.parse_bool_param` and the modules
   `admin_ledger_adjustments.py` (`adjust_admin_billing_ledger`, no longer
   in `read_models.py`) and `admin_entitlement_grants.py`
-  (`grant_admin_creator_entitlements`,
-  `grant_admin_entitlements_to_creator`). `flaskr.service.billing.api`
+  (`grant_admin_creator_entitlements`). `flaskr.service.billing.api`
   gains `cancel_creator_subscription_renewals`,
   `load_renewing_subscriptions`, `load_primary_active_subscription` and
   `load_primary_active_subscription_end_map` and loses

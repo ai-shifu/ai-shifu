@@ -7,7 +7,6 @@ from flaskr.dao.uow import unit_of_work
 from flaskr.route.common import make_common_response
 from flaskr.service.billing.admin_entitlement_grants import (
     grant_admin_creator_entitlements,
-    grant_admin_entitlements_to_creator,
 )
 from flaskr.service.billing.admin_ledger_adjustments import (
     adjust_admin_billing_ledger,
@@ -455,17 +454,6 @@ def register_billing_routes(app: Flask, path_prefix: str = "/api/billing") -> No
         return make_common_response(
             grant_admin_creator_entitlements(
                 app,
-                request.get_json(silent=True),
-            )
-        )
-
-    @app.route(admin_path_prefix + "/entitlements/<creator_bid>", methods=["POST"])
-    def admin_bill_entitlement_grant_legacy_api(creator_bid: str) -> Response:
-        _require_billing_operator_access(app)
-        return make_common_response(
-            grant_admin_entitlements_to_creator(
-                app,
-                creator_bid,
                 request.get_json(silent=True),
             )
         )
