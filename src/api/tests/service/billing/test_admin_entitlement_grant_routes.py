@@ -199,6 +199,34 @@ def test_a_non_object_grant_body_is_rejected_as_a_param_error(
     post_auth.assert_not_called()
 
 
+@pytest.mark.parametrize(
+    "path",
+    [_GRANTS, "/api/admin/billing/entitlements/creator-1"],
+)
+@pytest.mark.parametrize(
+    "raw_body",
+    ["[]", '""', "0", "false", "null", "", "{bad"],
+)
+def test_a_falsy_missing_or_malformed_grant_body_is_rejected_as_a_param_error(
+    path: str,
+    raw_body: str,
+    admin_billing_client: dict,
+    post_auth: Mock,
+    clear_draft: Mock,
+) -> None:
+    payload = (
+        admin_billing_client["client"]
+        .post(path, data=raw_body, content_type="application/json")
+        .get_json(force=True)
+    )
+
+    assert payload["code"] == ERROR_CODE["server.common.paramsError"]
+    assert payload["message"].endswith("payload")
+    assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
+    clear_draft.assert_not_called()
+    post_auth.assert_not_called()
+
+
 def test_a_rejected_flag_also_undoes_the_account_made_for_a_new_contact(
     admin_billing_client: dict, post_auth: Mock, clear_draft: Mock
 ) -> None:

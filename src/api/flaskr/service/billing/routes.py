@@ -455,7 +455,7 @@ def register_billing_routes(app: Flask, path_prefix: str = "/api/billing") -> No
         return make_common_response(
             grant_admin_creator_entitlements(
                 app,
-                request.get_json(silent=True) or {},
+                request.get_json(silent=True),
             )
         )
 
@@ -466,7 +466,7 @@ def register_billing_routes(app: Flask, path_prefix: str = "/api/billing") -> No
             grant_admin_entitlements_to_creator(
                 app,
                 creator_bid,
-                request.get_json(silent=True) or {},
+                request.get_json(silent=True),
             )
         )
 
