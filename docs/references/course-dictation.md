@@ -76,7 +76,10 @@ The provider's retention terms apply. Stopping inserts editable text.
 Only the ordinary submission action adds an answer or follow-up to history.
 A provider call can finish after the learner cancels the edit.
 
-The API makes one call per recording with a 30-second deadline and no retries.
+Each API process admits up to eight concurrent transcriptions. When all slots
+are occupied it rejects new recordings without queuing them. The API waits
+up to 30 seconds for the provider and never retries. A timed-out call keeps
+its slot until the underlying work stops.
 A provider rejection leaves the draft editable. Dictation creates no billing
 or provider usage records. Apply any request rate policy at the shared gateway
 or provider. The application sets no hourly transcription limits.

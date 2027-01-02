@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 import socket
 import subprocess
 import sys
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -21,6 +23,7 @@ import httpx
 import pytest
 from flaskr.api import dictation as adapters
 from flaskr.api.dictation import TranscriptionError
+from flaskr.api.dictation.http import deadline_transcriber
 from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE
@@ -119,15 +122,6 @@ def lesson(
         )
     send = Mock(return_value="  Editable text.  ")
     monkeypatch.setitem(app.extensions, "dictation_model", send)
-    # A late return must not record usage after the response has been sent.
-    workers = []
-
-    def track_worker(**kwargs: object) -> Thread:
-        worker = Thread(**kwargs)
-        workers.append(worker)
-        return worker
-
-    monkeypatch.setattr(dictation, "Thread", track_worker)
     yield Lesson(
         app,
         course.course_bid,
@@ -137,9 +131,6 @@ def lesson(
         send,
         preview,
     )
-    for worker in workers:
-        worker.join(timeout=3)
-        assert not worker.is_alive()
     with app.app_context():
         assert BillUsageRecord.query.filter_by(shifu_bid=course.course_bid).count() == 0
 
@@ -516,8 +507,12 @@ def test_provider_terminal_outcomes_use_one_invocation(
     assert PRIVATE_TRANSCRIPT not in "".join(capfd.readouterr())
 
 
+@pytest.mark.parametrize(
+    "blocking_resolver", [False, True], ids=["provider", "resolver"]
+)
 def test_service_deadline_discards_a_late_provider_result(
     lesson: Lesson,
+    blocking_resolver: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(dictation, "_EXECUTION_SECONDS", 0.15)
@@ -531,7 +526,13 @@ def test_service_deadline_discards_a_late_provider_result(
         finished.set()
         return "late transcript"
 
-    lesson.provider.side_effect = finish_late
+    async def exchange(_wav: bytes, _budget: float) -> str:
+        # Cancellation cannot stop an in-progress DNS lookup.
+        return await asyncio.to_thread(finish_late)
+
+    lesson.provider.side_effect = (
+        deadline_transcriber(exchange) if blocking_resolver else finish_late
+    )
     try:
         start = monotonic()
         response = lesson.upload()
@@ -553,20 +554,18 @@ def test_service_deadline_discards_a_late_provider_result(
 def test_worker_start_after_deadline_never_calls_the_provider(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    targets = []
-
-    def defer_worker(*, target: object, **_kwargs: object) -> Mock:
-        targets.append(target)
-        return Mock()
-
-    monkeypatch.setattr(dictation, "Thread", defer_worker)
+    release = Event()
     monkeypatch.setattr(dictation, "_EXECUTION_SECONDS", 0.01)
-
-    assert (
-        lesson.upload().get_json()["code"] == ERROR_CODE["server.common.unknownError"]
-    )
-    (worker,) = targets
-    worker()
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        monkeypatch.setattr(dictation, "_PROVIDERS", pool)
+        pool.submit(release.wait, 5)
+        try:
+            assert (
+                lesson.upload().get_json()["code"]
+                == ERROR_CODE["server.common.unknownError"]
+            )
+        finally:
+            release.set()
     lesson.provider.assert_not_called()
 
 

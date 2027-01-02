@@ -62,25 +62,17 @@ def deadline_transcriber(
 ) -> Transcriber:
     """Stop one async HTTP exchange at its deadline before raising a safe error."""
 
-    def transcribe(wav: bytes, timeout: float) -> str:
-        loop = asyncio.new_event_loop()
-        deadline = loop.time() + timeout
-
-        async def run_exchange() -> str | TranscriptionError:
-            async with asyncio.timeout_at(deadline):
-                return await exchange(wav, timeout)
-
+    async def run(wav: bytes, budget: float) -> str | TranscriptionError:
+        # A stream of small reads can evade the HTTP client's per-read timeout.
         try:
-            try:
-                result = loop.run_until_complete(run_exchange())
-            except TimeoutError:
-                result = TranscriptionError("timeout")
-        finally:
-            # DNS can keep running in a resolver thread after cancellation.
-            # Closing this per-invocation loop does not wait for that thread.
-            loop.close()
+            async with asyncio.timeout(budget):
+                return await exchange(wav, budget)
+        except TimeoutError:
+            return TranscriptionError("timeout")
+
+    def transcribe(wav: bytes, timeout: float) -> str:
+        result = asyncio.run(run(wav, timeout))
         if isinstance(result, TranscriptionError):
-            # The SDK and its sensitive traceback are out of scope.
             del wav
             raise result
         return result

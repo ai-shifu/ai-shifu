@@ -8,6 +8,8 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 
 ## Progress
 
+- [x] 2027-01-02 UTC. Verified worker reuse, saturation, timeout and recovery with 840 authenticated uploads against isolated MySQL and a simulated provider.
+
 - [x] 2027-01-02 UTC. Verified lesson access, no teaching state queries and per-question submission across a mobile reload.
 
 - [x] 2026-12-22 UTC. Verified transcription with simulated providers, including [DashScope](https://github.com/LollaFox/ai-shifu/issues/51).
@@ -51,6 +53,11 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
   loading a marker sequence can reset the playback index.
 
 ## Decision Log
+
+- 2027-01-02 UTC. Reuse eight provider threads per process. Bound admission
+  separately because the standard executor accepts queued work. Give the
+  transport the remaining request budget and let the caller stop waiting
+  even if cleanup has to wait for a blocking resolver.
 
 - 2027-01-02 UTC. Leave frequency policy to the deployment. Keep per-worker
   in-flight capacity bounded, preserve lesson access checks, and let a learner
