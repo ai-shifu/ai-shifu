@@ -22,6 +22,8 @@ from .value_objects import JsonObjectMap
 DEFAULT_BILL_CREDIT_PRECISION = 2
 MAX_BILL_CREDIT_PRECISION = 10
 DEFAULT_BILL_ENABLED = False
+# DECIMAL(20, 10) reserves ten digits on each side of the decimal point.
+_CREDIT_AMOUNT_LIMIT = Decimal(10_000_000_000)
 
 
 def normalize_bid(value: object) -> str:
@@ -98,6 +100,36 @@ def quantize_credit_amount(
         build_credit_quantizer(precision=precision),
         rounding=ROUND_HALF_UP,
     )
+
+
+def parse_credit_amount(
+    value: object,
+    *,
+    field: str,
+    signed: bool = False,
+    allow_zero: bool = False,
+    max_places: int | None = None,
+) -> Decimal:
+    """Reject an entered amount if storing it would change its value."""
+    try:
+        amount = Decimal(str(value))
+    except (ArithmeticError, ValueError, TypeError):
+        raise_param_error(field)
+    if (
+        not amount.is_finite()
+        or amount.copy_abs() >= _CREDIT_AMOUNT_LIMIT
+        or (amount.is_zero() and not allow_zero)
+        or (amount < 0 and not signed)
+    ):
+        raise_param_error(field)
+
+    precision = get_billing_credit_precision()
+    if max_places is not None:
+        precision = min(precision, max_places)
+    normalized = quantize_credit_amount(amount, precision=precision)
+    if normalized != amount:
+        raise_param_error(field)
+    return normalized
 
 
 def credit_decimal_to_number(

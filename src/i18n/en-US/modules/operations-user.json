@@ -479,7 +479,7 @@
     },
     "title": "Grant Credits/Package",
     "validation": {
-      "amountRequired": "Enter a credit amount greater than 0",
+      "amountRequired": "Enter more than 0 and less than 10,000,000,000 credits. Maximum decimal places: {{precision}}.",
       "productRequired": "Select a package",
       "referralRewardAmountRequired": "Enter a positive integer credit amount",
       "sourceRequired": "Select a source"

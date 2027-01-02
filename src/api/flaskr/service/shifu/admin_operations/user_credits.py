@@ -15,6 +15,9 @@ from flaskr.service.billing.api import (
     load_referral_reward_summary,
 )
 from flaskr.service.billing.api import (
+    parse_credit_amount as _parse_credit_amount,
+)
+from flaskr.service.billing.api import (
     quantize_credit_amount as _quantize_credit_amount,
 )
 from flaskr.service.billing.consts import (
@@ -232,18 +235,9 @@ def deduct_operator_user_credits(
         normalized_request_id = str(payload.request_id or "").strip()
         normalized_reason = str(payload.reason or "").strip().lower()
         normalized_note = str(payload.note or "").strip()
-        try:
-            normalized_amount = Decimal(str(payload.amount or "").strip())
-        except Exception:
-            raise_param_error("amount")
-        if (
-            not normalized_amount.is_finite()
-            or normalized_amount <= 0
-            or _quantize_credit_amount(normalized_amount, precision=2)
-            != normalized_amount
-            or _quantize_credit_amount(normalized_amount) != normalized_amount
-        ):
-            raise_param_error("amount")
+        normalized_amount = _parse_credit_amount(
+            payload.amount, field="amount", max_places=2
+        )
 
         result = deduct_operator_credit_wallet_balance(
             app,

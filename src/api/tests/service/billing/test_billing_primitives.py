@@ -3,8 +3,30 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+from typing import TYPE_CHECKING
 
-from flaskr.service.billing.primitives import coerce_datetime, normalize_json_object
+from flaskr.service.billing.primitives import (
+    coerce_datetime,
+    normalize_json_object,
+    parse_credit_amount,
+)
+
+if TYPE_CHECKING:
+    import pytest
+
+
+def test_credit_amount_preserves_exact_values_and_product_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert parse_credit_amount("1.250", field="amount") == Decimal("1.25")
+    assert parse_credit_amount("-1.25", field="amount", signed=True) == Decimal("-1.25")
+    assert parse_credit_amount("0", field="credit_amount", allow_zero=True) == 0
+    monkeypatch.setattr(
+        "flaskr.service.billing.primitives.get_billing_credit_precision", lambda: 10
+    )
+    largest = "9999999999.9999999999"
+    assert parse_credit_amount(largest, field="amount") == Decimal(largest)
 
 
 def test_coerce_datetime_normalizes_epoch_to_utc_naive() -> None:

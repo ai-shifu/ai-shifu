@@ -1676,6 +1676,19 @@ list in `BillingOverviewCards`. Use shared billing date formatting and the
 admin table shell rather than duplicating formatting or pagination in pages.
 
 
+## Operator credit amounts
+
+Reject new credit inputs that would change when rounded to
+`BILL_CREDIT_PRECISION` or whose absolute value reaches 10 billion credits
+(the exclusive limit of `DECIMAL(20, 10)`). Extra trailing zeros are harmless.
+Adjustments may be negative. Both adjustments and deductions retain their
+two-decimal cap. Referral grants require whole credits. Product setup permits
+zero credits. Other grants, deductions and campaign bonuses must be positive.
+
+A retry with the same creator and manual grant request ID returns the saved
+grant even if an earlier release rounded the original amount. Validation of
+new inputs does not change usage rates, settlement or existing balances.
+
 ## Manual operator credit validity
 
 Ordinary reward and compensation credits take effect immediately. The operator

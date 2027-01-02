@@ -305,29 +305,41 @@ describe('UserCreditGrantDialog', () => {
     });
   });
 
-  test('validates required fields before opening confirm dialog', async () => {
-    render(
-      <UserCreditGrantDialog
-        open
-        user={baseUser}
-        onOpenChange={jest.fn()}
-        onGranted={jest.fn()}
-      />,
-    );
+  test.each(['', '-1', '1.005', '10000000000'])(
+    'rejects invalid credit amount %s before confirmation',
+    async amount => {
+      render(
+        <UserCreditGrantDialog
+          open
+          user={baseUser}
+          onOpenChange={jest.fn()}
+          onGranted={jest.fn()}
+        />,
+      );
 
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'module.operationsUser.grantDialog.confirmButton',
-      }),
-    );
+      fireEvent.change(
+        screen.getByPlaceholderText(
+          'module.operationsUser.grantDialog.placeholders.amount',
+        ),
+        {
+          target: { value: amount },
+        },
+      );
+      fireEvent.click(
+        screen.getByRole('button', {
+          name: 'module.operationsUser.grantDialog.confirmButton',
+        }),
+      );
 
-    expect(
-      await screen.findByText(
-        'module.operationsUser.grantDialog.validation.amountRequired',
-      ),
-    ).toBeInTheDocument();
-    expect(mockGrantAdminOperationUserCredits).not.toHaveBeenCalled();
-  });
+      expect(
+        await screen.findByText(
+          'module.operationsUser.grantDialog.validation.amountRequired',
+        ),
+      ).toBeInTheDocument();
+      expect(mockGrantAdminOperationUserCredits).not.toHaveBeenCalled();
+      expect(mockTrackEvent).not.toHaveBeenCalled();
+    },
+  );
 
   test('formats current available credits without grouping in Chinese locale', () => {
     mockLanguage = 'zh-CN';

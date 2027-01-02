@@ -158,6 +158,12 @@ const loadRuntimeConfig = async (pathShifuBid: string, loadId: number) => {
   }
   const runtimeConfig = payload?.data ?? payload;
   useEnvStore.setState({
+    billingCreditPrecision:
+      Number.isInteger(runtimeConfig?.billingCreditPrecision) &&
+      runtimeConfig.billingCreditPrecision >= 0 &&
+      runtimeConfig.billingCreditPrecision <= 10
+        ? runtimeConfig.billingCreditPrecision
+        : 2,
     courseUploadMaxBytes:
       Number.isSafeInteger(runtimeConfig?.courseUploadMaxBytes) &&
       runtimeConfig.courseUploadMaxBytes > 0

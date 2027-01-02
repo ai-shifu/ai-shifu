@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from flaskr.dao import db
@@ -39,6 +39,9 @@ from .primitives import (
     normalize_bid as _normalize_bid,
 )
 from .primitives import (
+    parse_credit_amount as _parse_credit_amount,
+)
+from .primitives import (
     quantize_credit_amount as _quantize_credit_amount,
 )
 from .primitives import (
@@ -68,16 +71,11 @@ REFERRAL_REWARD_VALIDITY_PRESET = "1m"
 
 
 def _normalize_referral_reward_amount(value: object) -> Decimal:
+    # Referral rewards are granted in whole credits only.
     normalized = str(value or "").strip()
-    if not normalized or not normalized.isdigit():
+    if not normalized.isdigit():
         raise_param_error("amount")
-    try:
-        parsed = _quantize_credit_amount(Decimal(normalized))
-    except (InvalidOperation, TypeError, ValueError, ArithmeticError):
-        raise_param_error("amount")
-    if not parsed.is_finite() or parsed <= Decimal(0):
-        raise_param_error("amount")
-    return parsed
+    return _parse_credit_amount(normalized, field="amount")
 
 
 def _serialize_metadata_datetime(value: datetime | None) -> str:

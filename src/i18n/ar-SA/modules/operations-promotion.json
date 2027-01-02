@@ -292,7 +292,7 @@
     "endAtInvalid": "لا يمكن أن يسبق وقت الانتهاء وقت البدء",
     "endAtRequired": "اختر وقت الانتهاء",
     "packageCampaignBenefitTypeRequired": "اختر نوع مزايا الحملة",
-    "packageCampaignBonusInvalid": "يجب أن تكون الأرصدة المجانية أكبر من 0",
+    "packageCampaignBonusInvalid": "أدخل عدد أرصدة أكبر من 0 وأقل من 10,000,000,000. الحد الأقصى للمنازل العشرية هو {{precision}}.",
     "packageCampaignNameRequired": "أدخل اسم حملة الباقة",
     "packageCampaignPriceInvalid": "يجب أن يكون سعر الحملة أكبر من 0 وأقل من السعر الأصلي",
     "packageCampaignProductTypeRequired": "اختر نوع المنتج",

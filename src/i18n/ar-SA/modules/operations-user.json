@@ -479,7 +479,7 @@
     },
     "title": "منح الأرصدة/الباقة",
     "validation": {
-      "amountRequired": "أدخل عدد أرصدة أكبر من 0",
+      "amountRequired": "أدخل عدد أرصدة أكبر من 0 وأقل من 10,000,000,000. الحد الأقصى للمنازل العشرية هو {{precision}}.",
       "productRequired": "اختر الباقة",
       "referralRewardAmountRequired": "أدخل عدد أرصدة صحيحًا أكبر من 0",
       "sourceRequired": "اختر المصدر"

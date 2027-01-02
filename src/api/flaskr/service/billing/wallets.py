@@ -62,6 +62,7 @@ from .models import (
 )
 from .payment_policy import MANUAL_PROVIDER
 from .primitives import credit_decimal_to_number as _credit_decimal_to_number
+from .primitives import parse_credit_amount
 from .primitives import quantize_credit_amount as _quantize_credit_amount
 from .primitives import to_decimal as _to_decimal
 from .queries import (
@@ -2106,7 +2107,7 @@ def grant_manual_credit_wallet_balance(
     # which only happens when this call owns the outermost unit of work.
     require_transaction_owner("manual credit grant", app)
     normalized_creator_bid = str(creator_bid or "").strip()
-    normalized_amount = _quantize_credit_amount(amount)
+    normalized_amount = _to_decimal(amount)
     normalized_source_bid = str(source_bid or "").strip()
     normalized_idempotency_key = str(idempotency_key or "").strip()
     if not normalized_creator_bid or normalized_amount <= _ZERO:
@@ -2163,10 +2164,7 @@ def _grant_manual_credit_wallet_balance_once(
     ledger_metadata: dict[str, object] | None,
 ) -> ManualCreditGrantResult:
     normalized_creator_bid = creator_bid
-    normalized_amount = amount
     with unit_of_work():
-        wallet = _load_or_create_credit_wallet(app, normalized_creator_bid)
-
         existing_result = _load_existing_manual_credit_grant_result(
             creator_bid=normalized_creator_bid,
             ledger_key=ledger_key,
@@ -2174,6 +2172,10 @@ def _grant_manual_credit_wallet_balance_once(
         if existing_result is not None:
             return existing_result
 
+        # Older releases rounded grants. Replay their saved results unchanged,
+        # but validate every new grant before creating a wallet or bucket.
+        normalized_amount = parse_credit_amount(amount, field="amount")
+        wallet = _load_or_create_credit_wallet(app, normalized_creator_bid)
         normalized_metadata = dict(metadata or {})
         normalized_ledger_metadata = {
             **normalized_metadata,

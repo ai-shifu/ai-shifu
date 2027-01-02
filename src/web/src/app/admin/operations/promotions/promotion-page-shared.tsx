@@ -679,9 +679,6 @@ export const buildPackageCampaignProductsPayload = (
       const discountPercent = parsePositiveCampaignNumberInput(
         productRule.discount_percent,
       );
-      const bonusCreditAmount = parsePositiveCampaignNumberInput(
-        productRule.bonus_credit_amount,
-      );
       if (form.benefit_type === 'discount') {
         const resolvedDiscountType = form.discount_type || 'fixed';
         return {
@@ -706,7 +703,7 @@ export const buildPackageCampaignProductsPayload = (
         discount_type: '',
         campaign_price_amount: 0,
         discount_percent: '',
-        bonus_credit_amount: String(bonusCreditAmount || ''),
+        bonus_credit_amount: productRule.bonus_credit_amount.trim(),
       };
     })
     .filter((item): item is NonNullable<typeof item> => item !== null);

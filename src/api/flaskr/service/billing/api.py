@@ -109,6 +109,15 @@ def quantize_credit_amount(value: object, *, precision: int | None = None) -> De
     return billing_primitives.quantize_credit_amount(value, precision=precision)
 
 
+def parse_credit_amount(
+    value: object, *, field: str, max_places: int | None = None
+) -> Decimal:
+    """Validate a positive credit input before an operator action."""
+    return billing_primitives.parse_credit_amount(
+        value, field=field, max_places=max_places
+    )
+
+
 def credit_decimal_to_number(
     value: object, *, precision: int | None = None
 ) -> int | float:
@@ -179,6 +188,7 @@ __all__ = [
     "load_referral_reward_summary",
     "load_renewing_subscriptions",
     "normalize_domain_host",
+    "parse_credit_amount",
     "persist_credit_wallet_snapshot",
     "quantize_credit_amount",
     "refresh_credit_wallet_snapshot",

@@ -1249,8 +1249,13 @@ def test_billing_grant_credits_cli_rejects_invalid_duration_before_writes(
 
 
 @pytest.mark.usefixtures("manual_credit_cli_clock")
-def test_billing_grant_credits_cli_rejects_expiry_overflow_before_writes(
+@pytest.mark.parametrize(
+    ("amount", "duration"), [("3", "100000000000"), ("1.005", "1")]
+)
+def test_billing_grant_credits_cli_rejects_invalid_amount_or_expiry_before_writes(
     billing_cli_db_app: Flask,
+    amount: str,
+    duration: str,
 ) -> None:
     _seed_billing_cli_user(
         billing_cli_db_app,
@@ -1267,9 +1272,9 @@ def test_billing_grant_credits_cli_rejects_expiry_overflow_before_writes(
             "--user-bid",
             "overflow-target",
             "--amount",
-            "3",
+            amount,
             "--validity-value",
-            "100000000000",
+            duration,
             "--validity-unit",
             "day",
         ]
@@ -2614,6 +2619,13 @@ def test_billing_upsert_product_cli_allows_manual_custom_product_values(
             '{"badge":"updated","segment":"enterprise"}',
         ]
     )
+
+    for invalid in ("100.125", "Infinity", "NaN", "10000000000", "-1", ""):
+        args = base_args.copy()
+        args[args.index("--credit-amount") + 1] = invalid
+        rejected = runner.invoke(args=args)
+        assert rejected.exit_code != 0
+        assert "--credit-amount" in rejected.output
 
     first_payload = json.loads(first_result.output)
     second_payload = json.loads(second_result.output)

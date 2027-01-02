@@ -479,7 +479,7 @@
     },
     "title": "发放积分/套餐",
     "validation": {
-      "amountRequired": "请输入大于 0 的积分数值",
+      "amountRequired": "请输入大于 0 且小于 100 亿的积分数，最多保留 {{precision}} 位小数。",
       "productRequired": "请选择套餐",
       "referralRewardAmountRequired": "请输入大于 0 的整数积分",
       "sourceRequired": "请选择来源"

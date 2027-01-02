@@ -376,14 +376,25 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
       }),
     );
     fireEvent.click(dialogScope.getByRole('checkbox'));
-    fireEvent.change(
-      dialogScope.getByPlaceholderText(
-        'module.operationsPromotion.packageCampaign.bonusCreditAmountPlaceholder',
-      ),
-      {
-        target: { value: '88' },
-      },
+    const bonus = dialogScope.getByPlaceholderText(
+      'module.operationsPromotion.packageCampaign.bonusCreditAmountPlaceholder',
     );
+    for (const value of ['10.555', '10000000000']) {
+      fireEvent.change(bonus, { target: { value } });
+      fireEvent.click(
+        dialogScope.getByRole('button', {
+          name: 'module.operationsPromotion.actions.confirmCreate',
+        }),
+      );
+      expect(mockCreatePackageCampaign).not.toHaveBeenCalled();
+      expect(mockToast).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          description:
+            'module.operationsPromotion.validation.packageCampaignBonusInvalid',
+        }),
+      );
+    }
+    fireEvent.change(bonus, { target: { value: '88.500' } });
 
     fireEvent.click(
       dialogScope.getByRole('button', {
@@ -427,7 +438,7 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
             discount_type: '',
             campaign_price_amount: 0,
             discount_percent: '',
-            bonus_credit_amount: '88',
+            bonus_credit_amount: '88.500',
           },
         ],
         start_at: new Date('2026-04-24T00:00:00').toISOString(),

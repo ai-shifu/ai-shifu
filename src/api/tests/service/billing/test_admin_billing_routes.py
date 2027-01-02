@@ -586,8 +586,48 @@ class TestAdminBillingRoutes:
         assert payload["code"] == 2001
         assert payload["message"]
 
-    @pytest.mark.parametrize("amount", ["Infinity", "-Infinity", "inf", "NaN"])
-    def test_admin_billing_ledger_adjust_rejects_non_finite_amount(
+    @pytest.mark.parametrize(
+        ("precision", "amount"), [(0, "0.25"), (1, "1.25"), (3, "0.001")]
+    )
+    def test_adjustment_respects_both_billing_precision_and_two_place_limit(
+        self,
+        admin_billing_client: object,
+        monkeypatch: pytest.MonkeyPatch,
+        precision: int,
+        amount: str,
+    ) -> None:
+        monkeypatch.setattr(
+            "flaskr.service.billing.primitives.get_billing_credit_precision",
+            lambda: precision,
+        )
+        client = admin_billing_client["client"]
+        app = admin_billing_client["app"]
+        with app.app_context():
+            count = CreditLedgerEntry.query.count()
+        response = client.post(
+            "/api/admin/billing/ledger/adjust",
+            json={"creator_bid": "creator-1", "amount": amount},
+        )
+        assert response.get_json()["code"] == 2001
+        with app.app_context():
+            assert CreditWallet.query.filter_by(
+                creator_bid="creator-1"
+            ).one().available_credits == Decimal(110)
+            assert CreditLedgerEntry.query.count() == count
+
+    @pytest.mark.parametrize(
+        "amount",
+        [
+            "Infinity",
+            "-Infinity",
+            "inf",
+            "NaN",
+            "1E+1000000",
+            "10000000000",
+            "-10000000000",
+        ],
+    )
+    def test_admin_billing_ledger_adjust_rejects_non_finite_or_oversized_amount(
         self, admin_billing_client: object, amount: str
     ) -> None:
         client = admin_billing_client["client"]
@@ -609,6 +649,62 @@ class TestAdminBillingRoutes:
         with app.app_context():
             wallet = CreditWallet.query.filter_by(creator_bid="creator-1").one()
             assert wallet.available_credits == Decimal("110.0000000000")
+
+    @pytest.mark.parametrize("amount", ["10.555", "0.001", "10000000000", "Infinity"])
+    def test_admin_billing_campaign_rejects_bonus_with_invalid_amount(
+        self, admin_billing_client: object, amount: str
+    ) -> None:
+        client = admin_billing_client["client"]
+
+        response = client.post(
+            "/api/admin/billing/campaigns",
+            json={
+                "name": "Invalid bonus",
+                "product_type": "plan",
+                "benefit_type": "bonus",
+                "products": [
+                    {
+                        "product_bid": "bill-product-plan-monthly",
+                        "bonus_credit_amount": amount,
+                    }
+                ],
+                "start_at": "2026-04-10 00:00:00",
+                "end_at": "2026-04-20 23:59:00",
+            },
+        )
+        payload = response.get_json(force=True)
+
+        assert payload["code"] == 2001
+        list_payload = client.get(
+            "/api/admin/billing/campaigns?page_index=1&page_size=10"
+        ).get_json(force=True)
+        assert list_payload["data"]["total"] == 0
+
+    def test_admin_billing_campaign_keeps_a_two_decimal_bonus_as_entered(
+        self, admin_billing_client: object
+    ) -> None:
+        client = admin_billing_client["client"]
+
+        response = client.post(
+            "/api/admin/billing/campaigns",
+            json={
+                "name": "Fractional bonus",
+                "product_type": "plan",
+                "benefit_type": "bonus",
+                "products": [
+                    {
+                        "product_bid": "bill-product-plan-monthly",
+                        "bonus_credit_amount": 88.5,
+                    }
+                ],
+                "start_at": "2026-04-10 00:00:00",
+                "end_at": "2026-04-20 23:59:00",
+            },
+        )
+        payload = response.get_json(force=True)
+
+        assert payload["code"] == 0
+        assert payload["data"]["campaign"]["bonus_credit_amount"] == 88.5
 
     def test_admin_billing_campaign_routes_support_options_crud_and_status(
         self,

@@ -34,6 +34,7 @@ def _grant(
     *,
     creator: str = "custom-duration",
     request_id: str = "duration-request",
+    amount: str = "10",
     **validity: object,
 ) -> object:
     return grants.grant_manual_credits_to_user(
@@ -41,7 +42,7 @@ def _grant(
         user_bid=creator,
         operator_user_bid="operator",
         request_id=request_id,
-        amount="10",
+        amount=amount,
         grant_source="reward",
         **validity,
     )
@@ -198,13 +199,34 @@ def test_retry_returns_persisted_duration_and_does_not_notify_twice(
     frozen_grants.assert_called_once()
 
 
+def test_manual_grant_respects_configured_precision(
+    billing_wallet_lifecycle_app: object,
+    frozen_grants: Mock,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "flaskr.service.billing.primitives.get_billing_credit_precision", lambda: 4
+    )
+    result = _grant(
+        billing_wallet_lifecycle_app,
+        amount="10.00500",
+        validity_value=1,
+        validity_unit="day",
+    )
+    assert result.status == "granted"
+    frozen_grants.assert_called_once()
+    with billing_wallet_lifecycle_app.app_context():
+        assert CreditLedgerEntry.query.one().amount == Decimal("10.005")
+        assert CreditWalletBucket.query.one().available_credits == Decimal("10.005")
+
+
 def test_retry_of_historical_grant_preserves_expiry_and_metadata(
     billing_wallet_lifecycle_app: object, frozen_grants: Mock
 ) -> None:
     first = wallets.grant_manual_credit_wallet_balance(
         billing_wallet_lifecycle_app,
         creator_bid="custom-duration",
-        amount=Decimal(10),
+        amount=Decimal("10.01"),
         source_bid="historical",
         effective_from=START,
         effective_to=START + timedelta(days=1),
@@ -212,8 +234,13 @@ def test_retry_of_historical_grant_preserves_expiry_and_metadata(
         metadata={"grant_source": "reward", "validity_preset": "1d"},
     )
     repeated = _grant(
-        billing_wallet_lifecycle_app, validity_value=6, validity_unit="month"
+        billing_wallet_lifecycle_app,
+        amount="10.005",
+        validity_value=6,
+        validity_unit="month",
     )
+    assert repeated.ledger_bid == first.ledger_bid
+    assert repeated.amount == first.amount
     assert repeated.status == "noop_existing"
     assert repeated.validity_value is None
     assert repeated.validity_unit is None

@@ -17,6 +17,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Course Sharing](./active/course-sharing.md)
 - [Keep custom learner variables within their course](./active/course-variable-isolation.md)
 - [Creator Brand Domain And Payments](./active/creator-brand-domain-payments.md)
+- [Reject credit inputs that would change on write](./active/credit-amount-validation.md)
 - [Credit Notification Email Delivery](./active/credit-notification-email-delivery.md)
 - [Custom manual credit validity](./active/custom-credit-validity.md)
 - [Admit Declared Variables and Explicit Learner Requests](./active/declared-and-requested-memory.md)

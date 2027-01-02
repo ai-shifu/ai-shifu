@@ -29,9 +29,6 @@ from .primitives import (
 from .primitives import (
     normalize_bid as _normalize_bid,
 )
-from .primitives import (
-    quantize_credit_amount as _quantize_credit_amount,
-)
 from .wallets import grant_manual_credit_wallet_balance
 
 if TYPE_CHECKING:
@@ -50,7 +47,7 @@ def _normalize_credit_amount(value: object) -> Decimal:
     if not normalized:
         raise_param_error("amount")
     try:
-        parsed = _quantize_credit_amount(Decimal(normalized))
+        parsed = Decimal(normalized)
     except (InvalidOperation, TypeError, ValueError, ArithmeticError):
         raise_param_error("amount")
     if not parsed.is_finite() or parsed <= Decimal(0):
