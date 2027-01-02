@@ -1008,6 +1008,7 @@ describe('AdminBillingOperationsConsole', () => {
         custom_domain_enabled: true,
         custom_wechat_enabled: false,
         custom_payment_enabled: true,
+        clear_draft: false,
       }),
     );
   });
@@ -1079,8 +1080,181 @@ describe('AdminBillingOperationsConsole', () => {
         custom_domain_enabled: false,
         custom_wechat_enabled: false,
         custom_payment_enabled: false,
+        clear_draft: false,
       }),
     );
+  });
+
+  test('keeps a contact draft until dialog follow-up writes succeed', async () => {
+    mockGrantAdminBillingEntitlement.mockResolvedValue({
+      creator_bid: 'creator-from-contact',
+      branding_enabled: true,
+      custom_domain_enabled: false,
+      custom_wechat_enabled: false,
+      custom_payment_enabled: false,
+    });
+    const pendingFollowUp = createDeferred<Record<string, never>>();
+    mockUpdateAdminBillingConfigStatus.mockReturnValue(pendingFollowUp.promise);
+    mockGetAdminBillingCustomizationDraft.mockResolvedValue({
+      creator_mobile: '13800138000',
+      branding_enabled: true,
+      custom_domain_enabled: false,
+      custom_wechat_enabled: false,
+      custom_payment_enabled: false,
+      config_status: 'pending',
+      note: 'setup note before payment verification',
+      branding: {
+        logo_wide_url: '',
+        logo_square_url: '',
+        favicon_url: '',
+        home_url: '',
+      },
+      domain: { host: '' },
+      integrations: {
+        wechat_oauth: { public_config: {}, secret_config: {} },
+        stripe: { public_config: {}, secret_config: {} },
+        alipay: { public_config: {}, secret_config: {} },
+        wechatpay: { public_config: {}, secret_config: {} },
+      },
+    });
+    const user = userEvent.setup();
+
+    const { unmount } = render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.open',
+      }),
+    );
+    await user.type(
+      screen.getByLabelText(
+        'module.billing.admin.entitlements.grant.fields.creatorMobile',
+      ),
+      '13800138000',
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mockGrantAdminBillingEntitlement).toHaveBeenCalledWith({
+        creator_mobile: '13800138000',
+        branding_enabled: true,
+        custom_domain_enabled: false,
+        custom_wechat_enabled: false,
+        custom_payment_enabled: false,
+        clear_draft: false,
+      }),
+    );
+    await waitFor(() =>
+      expect(mockUpdateAdminBillingConfigStatus).toHaveBeenCalled(),
+    );
+    expect(mockDeleteAdminBillingCustomizationDraft).not.toHaveBeenCalled();
+    unmount();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.open',
+      }),
+    );
+    await user.type(
+      screen.getByLabelText(
+        'module.billing.admin.entitlements.grant.fields.creatorMobile',
+      ),
+      '13800138000',
+    );
+
+    await waitFor(() =>
+      expect(mockGetAdminBillingCustomizationDraft).toHaveBeenCalledWith(
+        { creator_mobile: '13800138000' },
+        { skipErrorToast: true },
+      ),
+    );
+    expect(
+      await screen.findByDisplayValue('setup note before payment verification'),
+    ).toBeInTheDocument();
+    pendingFollowUp.resolve({});
+  });
+
+  test('clears a completed contact grant draft under the contact', async () => {
+    mockGrantAdminBillingEntitlement.mockResolvedValue({
+      creator_bid: 'creator-from-contact',
+      branding_enabled: false,
+      custom_domain_enabled: false,
+      custom_wechat_enabled: false,
+      custom_payment_enabled: false,
+    });
+    const user = userEvent.setup();
+
+    render(
+      <SWRConfig
+        value={{
+          provider: () => new Map(),
+        }}
+      >
+        <AdminBillingOperationsConsole />
+      </SWRConfig>,
+    );
+
+    await user.click(
+      screen.getByRole('tab', {
+        name: 'module.billing.admin.tabs.entitlements',
+      }),
+    );
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.open',
+      }),
+    );
+    await user.type(
+      screen.getByLabelText(
+        'module.billing.admin.entitlements.grant.fields.creatorMobile',
+      ),
+      '13800138000',
+    );
+    await user.click(
+      screen.getByRole('button', {
+        name: 'module.billing.admin.entitlements.grant.submit',
+      }),
+    );
+
+    await waitFor(() =>
+      expect(mockDeleteAdminBillingCustomizationDraft).toHaveBeenCalledWith({
+        creator_mobile: '13800138000',
+      }),
+    );
+    expect(mockDeleteAdminBillingCustomizationDraft).not.toHaveBeenCalledWith({
+      creator_bid: 'creator-from-contact',
+    });
   });
 
   test('rejects a malformed owner contact before calling the backend', async () => {

@@ -797,11 +797,13 @@ export function AdminBillingEntitlementDialog({
     try {
       const effectiveValues = { ...values };
 
+      const draftCreatorBid = String(resolvedItem?.creator_bid || '').trim();
       const payload: AdminBillingEntitlementGrantPayload = {
-        ...(resolvedItem?.creator_bid
-          ? { creator_bid: resolvedItem.creator_bid }
+        ...(draftCreatorBid
+          ? { creator_bid: draftCreatorBid }
           : { creator_mobile: normalizedCreatorIdentifier }),
         ...effectiveValues,
+        clear_draft: false,
       };
       const response = await api.grantAdminBillingEntitlement(payload);
       const nextCreatorBid = String(
@@ -1094,8 +1096,8 @@ export function AdminBillingEntitlementDialog({
         });
       }
       await api.deleteAdminBillingCustomizationDraft(
-        nextCreatorBid
-          ? { creator_bid: nextCreatorBid }
+        draftCreatorBid
+          ? { creator_bid: draftCreatorBid }
           : { creator_mobile: normalizedCreatorIdentifier },
       );
       await mutate(isAdminBillingEntitlementsCacheKey);

@@ -9,6 +9,7 @@ import pytest
 from flaskr.service.billing import admin_entitlement_grants, customization
 from flaskr.service.billing.customization import (
     build_admin_creator_customization_draft,
+    clear_admin_creator_customization_draft,
     save_admin_creator_customization_draft,
 )
 from flaskr.service.billing.models import BillingEntitlement
@@ -313,6 +314,50 @@ def live_drafts(monkeypatch: pytest.MonkeyPatch) -> _MemoryDraftStore:
         customization.clear_admin_creator_customization_draft,
     )
     return store
+
+
+def test_a_dialog_contact_grant_keeps_the_contact_draft_until_follow_up_writes_succeed(
+    admin_billing_client: dict, live_drafts: _MemoryDraftStore
+) -> None:
+    del live_drafts
+    app = admin_billing_client["app"]
+    save_admin_creator_customization_draft(
+        app,
+        creator_mobile=_NEW_MOBILE,
+        payload={
+            "note": "setup note before payment verification",
+            "custom_payment_enabled": True,
+        },
+    )
+
+    payload = _post(
+        admin_billing_client,
+        _GRANTS,
+        {
+            "creator_mobile": _NEW_MOBILE,
+            "custom_payment_enabled": True,
+            "clear_draft": False,
+        },
+    )
+
+    leftover = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    reloaded = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    assert payload["code"] == 0
+    assert _user_bid_for(app, _NEW_MOBILE)
+    assert leftover["note"] == "setup note before payment verification"
+    assert leftover["custom_payment_enabled"] is True
+    assert reloaded["note"] == "setup note before payment verification"
+
+    creator_bid = str(payload["data"]["creator_bid"])
+    clear_admin_creator_customization_draft(app, creator_bid=creator_bid)
+    still_under_contact = build_admin_creator_customization_draft(
+        app, creator_mobile=_NEW_MOBILE
+    )
+    assert still_under_contact["note"] == "setup note before payment verification"
+
+    clear_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    cleared = build_admin_creator_customization_draft(app, creator_mobile=_NEW_MOBILE)
+    assert cleared["note"] == ""
 
 
 def test_a_contact_grant_clears_the_draft_saved_under_that_contact(
