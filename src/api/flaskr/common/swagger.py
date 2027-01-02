@@ -3,6 +3,7 @@
 import ast
 import inspect
 import typing
+from datetime import datetime
 from enum import Enum
 
 from flasgger.base import BR_SANITIZER
@@ -113,17 +114,27 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
             field_schema["type"] = "number"
         elif typ is bool:
             field_schema["type"] = "boolean"
+    elif typ is datetime:
+        # API responses serialize datetimes as UTC ISO-8601 strings.
+        field_schema["type"] = "string"
+        field_schema["format"] = "date-time"
     elif origin in (typing.Union, getattr(__import__("types"), "UnionType", ())):
         union_types = typ.__args__ if hasattr(typ, "__args__") else args
 
         non_none_types = [t for t in union_types if t is not type(None)]
+        nullable = len(non_none_types) != len(union_types)
 
         if len(non_none_types) == 1:
-            return get_field_schema(non_none_types[0], description)
+            field_schema = get_field_schema(non_none_types[0], description)
+            if nullable:
+                field_schema["nullable"] = True
+            return field_schema
         # Union members can overlap: an integer is also a valid number.
         field_schema["anyOf"] = []
         for union_type in non_none_types:
             field_schema["anyOf"].append(get_field_schema(union_type))
+        if nullable:
+            field_schema["nullable"] = True
     elif origin is list:
         item_type = args[0]
         field_schema["type"] = "array"
