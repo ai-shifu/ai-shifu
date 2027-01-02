@@ -78,7 +78,7 @@ not change.
   asserts the parameter error code and an unchanged ledger.
 - `tests/migrations/test_fresh_mysql_upgrade.py` includes an opt-in query-plan
   test that depends on MySQL optimizer statistics. On local MySQL 8.0.46 it
-  failed once in four runs on this branch (and passed on `main` in one run),
+  failed in two of four runs on this branch (and passed on `main` in one run),
   on an analytics index unrelated to this change.
 - `core.hooksPath` in the cloud-agent checkout points at agent-managed hooks,
   so `lefthook install` cannot register the git hooks there. The same checks
