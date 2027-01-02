@@ -1,5 +1,7 @@
 .composer {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
   flex: 1;
   min-width: 0;
   align-items: flex-end;
@@ -12,8 +14,35 @@
     border-color: var(--primary);
   }
 
+  .waveform,
   .draft {
-    flex: 1;
+    grid-area: 1 / 1;
+  }
+
+  .waveform {
+    align-self: center;
+    width: calc(100% - 22px);
+    height: 26px;
+    margin-inline-start: 14px;
+    color: var(--primary);
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .waveform.quiet {
+      opacity: 0.4;
+    }
+  }
+
+  &:has(.draft:focus) .waveform {
+    visibility: hidden;
+  }
+
+  .waveform + .draft:not(:focus)::placeholder {
+    color: transparent;
+  }
+
+  .draft {
     min-width: 0;
     min-height: 32px;
     padding: 6px 0;

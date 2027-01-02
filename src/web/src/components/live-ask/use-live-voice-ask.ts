@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 
+import { appendPcm16Level } from '@/lib/audio-levels';
 import { useTracking } from '@/hooks/use-tracking';
 import useExclusiveAudio from '@/hooks/use-exclusive-audio';
 import {
@@ -72,7 +73,7 @@ const CAPACITY_RETRY_BACKOFF_MS = 30_000;
 const MAX_CONTROL_RETRY_DELAY_MS = 60_000;
 const MAX_INPUT_AUDIO_FRAME_BYTES = 8 * 1024;
 const MAX_BUFFERED_INPUT_AUDIO_BYTES = 8 * 1024;
-const INPUT_ACTIVITY_THRESHOLD = 0.015 * 0x8000;
+const INPUT_ACTIVITY_THRESHOLD = 0.015;
 const INPUT_ACTIVITY_RELEASE_FRAMES = 6;
 const MIN_HEARTBEAT_MS = 5_000;
 const MAX_HEARTBEAT_MS = 30_000;
@@ -199,6 +200,7 @@ export type LiveVoiceAskController = LiveVoiceAskViewState & {
   readiness: LiveReadinessState;
   prepare: () => void;
   readVoiceLevel: () => number;
+  microphoneLevels: React.RefObject<number[]>;
   start: (target: StartTarget) => void;
   startMicrophone: (target: StartTarget) => void;
   stopMicrophone: () => void;
@@ -368,6 +370,7 @@ export const useLiveVoiceAsk = ({
   const microphoneAbortRef = useRef<AbortController | null>(null);
   const microphoneSetupReadyRef = useRef<(() => void) | null>(null);
   const microphoneModeRef = useRef<MicrophoneMode>('off');
+  const microphoneLevels = useRef<number[]>([]);
   const inputActivityRef = useRef({ active: false, quietFrames: 0 });
   const expireSessionRef = useRef<(generation: number) => void>(() => {});
   const pausedRef = useRef(false);
@@ -727,6 +730,7 @@ export const useLiveVoiceAsk = ({
       microphoneAbortRef.current?.abort();
       microphoneAbortRef.current = null;
       microphoneModeRef.current = 'off';
+      microphoneLevels.current = [];
       inputActivityRef.current = { active: false, quietFrames: 0 };
       pausedRef.current = false;
       resumeGenerationRef.current += 1;
@@ -1208,11 +1212,9 @@ export const useLiveVoiceAsk = ({
             return;
           }
           if (frame.byteLength > 0 && frame.byteLength % 2 === 0) {
-            const samples = new Int16Array(frame);
-            let energy = 0;
-            for (const sample of samples) energy += sample * sample;
             const audible =
-              Math.sqrt(energy / samples.length) >= INPUT_ACTIVITY_THRESHOLD;
+              appendPcm16Level(microphoneLevels.current, frame) >=
+              INPUT_ACTIVITY_THRESHOLD;
             const activity = inputActivityRef.current;
             activity.quietFrames = audible ? 0 : activity.quietFrames + 1;
             const active =
@@ -1422,6 +1424,7 @@ export const useLiveVoiceAsk = ({
         }
         setupReadyRef.current = false;
         audioRef.current?.setMuted(true);
+        microphoneLevels.current = [];
         inputActivityRef.current = { active: false, quietFrames: 0 };
         setViewState(previous => ({
           ...previous,
@@ -1993,6 +1996,7 @@ export const useLiveVoiceAsk = ({
       // resume a possibly expired token or mint before its risk lease drains.
       setupReadyRef.current = false;
       reconnectingRef.current = true;
+      microphoneLevels.current = [];
       inputActivityRef.current = { active: false, quietFrames: 0 };
       audioRef.current?.setMuted(true);
       const websocket = websocketRef.current;
@@ -2069,6 +2073,7 @@ export const useLiveVoiceAsk = ({
   };
 
   const endInputStream = useCallback(() => {
+    microphoneLevels.current = [];
     inputActivityRef.current = { active: false, quietFrames: 0 };
     sendWebSocketPayload(
       websocketRef.current,
@@ -2524,6 +2529,7 @@ export const useLiveVoiceAsk = ({
 
   return {
     readVoiceLevel,
+    microphoneLevels,
     ...viewState,
     readiness: readiness.readiness,
     prepare: readiness.prepare,

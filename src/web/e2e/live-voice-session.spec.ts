@@ -182,14 +182,26 @@ for (const endMuted of [true, false]) {
         const ring = getComputedStyle(el, '::after');
         return new DOMMatrix(ring.transform).a;
       });
+    const waveform = page.locator('[data-audio-waveform]');
     await start.click();
     await expect.poll(() => frames).toBeGreaterThan(2);
+    await expect(waveform).toBeVisible();
+    const path = waveform.locator('path');
+    const initial = await path.getAttribute('d');
+    await expect.poll(() => path.getAttribute('d')).not.toBe(initial);
+    const input = page.getByRole('textbox');
+    await input.click();
+    await expect(input).toBeFocused();
+    await expect(waveform).toBeHidden();
+    await input.blur();
+    await expect(waveform).toBeVisible();
     socket.send(teacherAudio(4400));
     await page.waitForFunction(() => window.readVoiceAudio().rms > 0.07);
 
     await test.step('Mute stops learner PCM and keeps the input track available', async () => {
       await button(chat.liveVoiceMute).click();
       await expect.poll(() => streamEnds.length).toBe(1);
+      await expect(waveform).toHaveCount(0);
       expect((await audio()).tracks).toEqual([
         { enabled: false, readyState: 'live' },
       ]);
@@ -229,6 +241,7 @@ for (const endMuted of [true, false]) {
 
     await test.step('Unmute resumes capture on the same session and socket', async () => {
       await button(chat.liveVoiceUnmute).click();
+      await expect(waveform).toBeVisible();
       await expect.poll(() => frames).toBeGreaterThan(streamEnds[0] + 1);
       expect((await audio()).tracks).toEqual([
         { enabled: true, readyState: 'live' },
@@ -250,6 +263,7 @@ for (const endMuted of [true, false]) {
       expect(closes).toEqual([]);
       expect(endings).toEqual([]);
       await end.click();
+      await expect(waveform).toHaveCount(0);
       await expect(start).toBeEnabled();
       await expect(end).toHaveCount(0);
       await expect.poll(() => endings).toEqual(['ended_by_user']);
