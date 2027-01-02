@@ -6,8 +6,6 @@ import {
   within,
 } from '@testing-library/react';
 import {
-  buildPackageCampaignProductsPayload,
-  createPackageCampaignFormFromDetail,
   resolvePackageCampaignProviderDiscountLabel,
   resolvePackageCampaignProductSummary,
   resolvePromotionStatusBadgeClassName,
@@ -24,30 +22,9 @@ import {
   mockUpdatePackageCampaignStatus,
   setMockPaymentChannels,
 } from './promotions-test-utils.test-support';
-import { useEnvStore } from '@/store/env-store';
 import AdminOperationPromotionsPage from './page';
 
 describe('AdminOperationPromotionsPage package campaigns', () => {
-  test.each([
-    [1e-7, undefined, '0.0000001'],
-    [1e-10, undefined, '0.0000000001'],
-    [1234.5, undefined, '1234.5'],
-    [1234567890.1234567, '1234567890.1234567891', '1234567890.1234567891'],
-  ] as const)(
-    'preserves a saved bonus of %s during an unrelated campaign edit',
-    async (amount, text, expected) => {
-      const detail = await mockGetPackageCampaignDetail();
-      detail.campaign.benefit_type = 'bonus';
-      detail.products[0].campaign_bonus_credit_amount = amount;
-      detail.products[0].campaign_bonus_credit_amount_text = text;
-      const form = createPackageCampaignFormFromDetail(detail);
-      expect(form.product_rules['plan-1'].bonus_credit_amount).toBe(expected);
-      expect(
-        buildPackageCampaignProductsPayload(form, detail.products)[0]
-          .bonus_credit_amount,
-      ).toBe(expected);
-    },
-  );
   test('switches to package campaign tab and loads package campaigns', async () => {
     render(<AdminOperationPromotionsPage />);
 
@@ -355,7 +332,6 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
     ).toBeInTheDocument();
   });
   test('creates a package campaign with the selected benefit and product payload', async () => {
-    useEnvStore.setState({ billingCreditPrecision: 2 });
     render(<AdminOperationPromotionsPage />);
 
     await waitFor(() => expect(mockGetCoupons).toHaveBeenCalledTimes(1));
@@ -400,25 +376,14 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
       }),
     );
     fireEvent.click(dialogScope.getByRole('checkbox'));
-    const bonus = dialogScope.getByPlaceholderText(
-      'module.operationsPromotion.packageCampaign.bonusCreditAmountPlaceholder',
+    fireEvent.change(
+      dialogScope.getByPlaceholderText(
+        'module.operationsPromotion.packageCampaign.bonusCreditAmountPlaceholder',
+      ),
+      {
+        target: { value: '88' },
+      },
     );
-    for (const value of ['10.555', '10000000000']) {
-      fireEvent.change(bonus, { target: { value } });
-      fireEvent.click(
-        dialogScope.getByRole('button', {
-          name: 'module.operationsPromotion.actions.confirmCreate',
-        }),
-      );
-      expect(mockCreatePackageCampaign).not.toHaveBeenCalled();
-      expect(mockToast).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          description:
-            'module.operationsPromotion.validation.packageCampaignBonusInvalid',
-        }),
-      );
-    }
-    fireEvent.change(bonus, { target: { value: '88.500' } });
 
     fireEvent.click(
       dialogScope.getByRole('button', {
@@ -462,7 +427,7 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
             discount_type: '',
             campaign_price_amount: 0,
             discount_percent: '',
-            bonus_credit_amount: '88.500',
+            bonus_credit_amount: '88',
           },
         ],
         start_at: new Date('2026-04-24T00:00:00').toISOString(),

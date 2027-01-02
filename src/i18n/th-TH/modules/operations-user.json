@@ -479,7 +479,7 @@
     },
     "title": "มอบเครดิต/แพ็กเกจ",
     "validation": {
-      "amountRequired": "กรอกจำนวนเครดิตมากกว่า 0 แต่น้อยกว่า 10,000,000,000 โดยใช้ทศนิยมไม่เกิน {precision} ตำแหน่ง",
+      "amountRequired": "กรอกจำนวนเครดิตที่มากกว่า 0",
       "productRequired": "เลือกแพ็กเกจ",
       "referralRewardAmountRequired": "กรอกจำนวนเครดิตเต็มจำนวนที่มากกว่า 0",
       "sourceRequired": "เลือกแหล่งที่มา"

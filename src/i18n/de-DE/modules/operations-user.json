@@ -479,7 +479,7 @@
     },
     "title": "Credits oder Tarif vergeben",
     "validation": {
-      "amountRequired": "Geben Sie mehr als 0 und weniger als 10.000.000.000 Credits ein. Maximale Anzahl an Nachkommastellen: {precision}.",
+      "amountRequired": "Geben Sie eine Anzahl an Credits größer als 0 ein.",
       "productRequired": "Paket auswählen",
       "referralRewardAmountRequired": "Geben Sie eine positive ganze Anzahl an Credits ein.",
       "sourceRequired": "Eine Quelle auswählen"

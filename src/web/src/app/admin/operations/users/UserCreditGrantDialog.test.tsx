@@ -7,7 +7,6 @@ import {
   waitFor,
 } from '@testing-library/react';
 import api from '@/api';
-import { useEnvStore } from '@/store/env-store';
 import UserCreditGrantDialog from './UserCreditGrantDialog';
 import { formatOperatorUtcDateTime } from './date-time';
 
@@ -306,42 +305,29 @@ describe('UserCreditGrantDialog', () => {
     });
   });
 
-  test.each(['', '-1', '1.005', '10000000000'])(
-    'rejects invalid credit amount %s before confirmation',
-    async amount => {
-      useEnvStore.setState({ billingCreditPrecision: 2 });
-      render(
-        <UserCreditGrantDialog
-          open
-          user={baseUser}
-          onOpenChange={jest.fn()}
-          onGranted={jest.fn()}
-        />,
-      );
+  test('validates required fields before opening confirm dialog', async () => {
+    render(
+      <UserCreditGrantDialog
+        open
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={jest.fn()}
+      />,
+    );
 
-      fireEvent.change(
-        screen.getByPlaceholderText(
-          'module.operationsUser.grantDialog.placeholders.amount',
-        ),
-        {
-          target: { value: amount },
-        },
-      );
-      fireEvent.click(
-        screen.getByRole('button', {
-          name: 'module.operationsUser.grantDialog.confirmButton',
-        }),
-      );
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'module.operationsUser.grantDialog.confirmButton',
+      }),
+    );
 
-      expect(
-        await screen.findByText(
-          'module.operationsUser.grantDialog.validation.amountRequired',
-        ),
-      ).toBeInTheDocument();
-      expect(mockGrantAdminOperationUserCredits).not.toHaveBeenCalled();
-      expect(mockTrackEvent).not.toHaveBeenCalled();
-    },
-  );
+    expect(
+      await screen.findByText(
+        'module.operationsUser.grantDialog.validation.amountRequired',
+      ),
+    ).toBeInTheDocument();
+    expect(mockGrantAdminOperationUserCredits).not.toHaveBeenCalled();
+  });
 
   test('formats current available credits without grouping in Chinese locale', () => {
     mockLanguage = 'zh-CN';
@@ -359,9 +345,7 @@ describe('UserCreditGrantDialog', () => {
     expect(screen.queryByText('10,000')).not.toBeInTheDocument();
   });
 
-  test.each([2, 4, null])('confirms grant (precision %s)', async precision => {
-    const amount = precision === 2 ? '10' : '10.005';
-    useEnvStore.setState({ billingCreditPrecision: precision });
+  test('submits a confirmed grant and reports success', async () => {
     const handleGranted = jest.fn();
     const handleOpenChange = jest.fn();
 
@@ -379,7 +363,7 @@ describe('UserCreditGrantDialog', () => {
         'module.operationsUser.grantDialog.placeholders.amount',
       ),
       {
-        target: { value: amount },
+        target: { value: '10' },
       },
     );
     fireEvent.change(
@@ -417,7 +401,7 @@ describe('UserCreditGrantDialog', () => {
       expect(mockGrantAdminOperationUserCredits).toHaveBeenCalledWith({
         user_bid: 'user-1',
         request_id: 'testrequestid',
-        amount,
+        amount: '10',
         grant_source: 'reward',
         validity_value: 15,
         validity_unit: 'day',

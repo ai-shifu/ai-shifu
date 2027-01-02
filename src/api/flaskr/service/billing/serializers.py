@@ -139,7 +139,6 @@ def serialize_admin_campaign_product_option(
 ) -> AdminBillingCampaignProductOptionDTO:
     """Serialize admin campaign product option."""
     payload = serialize_product(row)
-    bonus = to_decimal(getattr(binding, "bonus_credit_amount", None))
     return AdminBillingCampaignProductOptionDTO(
         product_bid=row.product_bid,
         product_code=row.product_code,
@@ -161,11 +160,9 @@ def serialize_admin_campaign_product_option(
             getattr(binding, "discount_percent", 0) or 0
         ),
         campaign_price_amount=int(getattr(binding, "campaign_price_amount", 0) or 0),
-        campaign_bonus_credit_amount=credit_decimal_to_number(bonus),
-        # Preserve the stored digits for edits, even when the display number loses them.
-        campaign_bonus_credit_amount_text=format(bonus.normalize(), "f")
-        if bonus
-        else "",
+        campaign_bonus_credit_amount=credit_decimal_to_number(
+            getattr(binding, "bonus_credit_amount", 0) or 0
+        ),
     )
 
 

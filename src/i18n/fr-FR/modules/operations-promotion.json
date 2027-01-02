@@ -292,7 +292,7 @@
     "endAtInvalid": "L’heure de fin ne peut pas être antérieure à l’heure de début",
     "endAtRequired": "Sélectionner l’heure de fin",
     "packageCampaignBenefitTypeRequired": "Sélectionner un type d’avantage de campagne",
-    "packageCampaignBonusInvalid": "Saisissez un montant supérieur à 0 et inférieur à 10 000 000 000 crédits. Nombre maximal de décimales : {precision}.",
+    "packageCampaignBonusInvalid": "Les crédits bonus doivent être supérieurs à 0",
     "packageCampaignNameRequired": "Saisir le nom de la campagne de forfaits",
     "packageCampaignPriceInvalid": "Le prix promotionnel doit être supérieur à 0 et inférieur au prix d’origine",
     "packageCampaignProductTypeRequired": "Sélectionner un type de produit",

@@ -292,7 +292,7 @@
     "endAtInvalid": "End time cannot be earlier than start time",
     "endAtRequired": "Select end time",
     "packageCampaignBenefitTypeRequired": "Select a campaign benefit type",
-    "packageCampaignBonusInvalid": "Enter more than 0 and less than 10,000,000,000 credits. Maximum decimal places: {precision}.",
+    "packageCampaignBonusInvalid": "Bonus credits must be greater than 0",
     "packageCampaignNameRequired": "Enter a package campaign name",
     "packageCampaignPriceInvalid": "Campaign price must be greater than 0 and lower than the original price",
     "packageCampaignProductTypeRequired": "Select a product type",

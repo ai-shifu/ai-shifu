@@ -19,7 +19,6 @@ export const useEnvStore = create<EnvStoreState>(set => ({
   eruda: environment.enableEruda.toString(),
   updateEruda: async (eruda: string) => set({ eruda }),
   baseURL: environment.apiBaseUrl.replace(/\/+$/, ''),
-  billingCreditPrecision: null,
   courseUploadMaxBytes: null,
   learnerImageStoragePrefixes: ['/api/storage/courses/learner-images/'],
   updateBaseURL: async (baseURL: string) =>

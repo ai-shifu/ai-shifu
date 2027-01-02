@@ -123,7 +123,7 @@ from .plan_placement import (
     place_granted_plan,
     resolve_plan_stack_restriction,
 )
-from .primitives import coerce_datetime, parse_credit_amount
+from .primitives import coerce_datetime
 from .provider_price_mappings import (
     ProviderPriceMappingError,
     activate_provider_price_mapping,
@@ -1993,15 +1993,6 @@ def upsert_billing_product(
     metadata_json: str,
 ) -> dict[str, object]:
     """Create or update billing product."""
-    try:
-        product_credits = parse_credit_amount(
-            credit_amount, field="credit_amount", allow_zero=True
-        )
-    except AppError as exc:
-        message = (
-            "Invalid --credit-amount for the configured credit precision or range."
-        )
-        raise click.ClickException(message) from exc
     payload = {
         "product_bid": str(product_bid or "").strip(),
         "product_code": str(product_code or "").strip(),
@@ -2015,7 +2006,7 @@ def upsert_billing_product(
         "description_i18n_key": str(description_i18n_key or "").strip(),
         "currency": str(currency or "").strip().upper() or "CNY",
         "price_amount": int(price_amount),
-        "credit_amount": product_credits,
+        "credit_amount": Decimal(str(credit_amount or "0").strip()),
         "allocation_interval": _ALLOCATION_INTERVAL_LABELS[
             str(allocation_interval_label or "").lower()
         ],

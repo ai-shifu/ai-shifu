@@ -3,11 +3,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { useEnvStore } from '@/store/env-store';
-import {
-  isPositiveCreditAmount,
-  selectCreditInputPrecision,
-} from '../credit-amount';
 import { v4 as uuidv4 } from 'uuid';
 import api from '@/api';
 import { formatAdminCredits } from '@/app/admin/lib/number-format';
@@ -156,6 +151,24 @@ const resolveCurrentExpiry = (
     return longTermLabel;
   }
   return '--';
+};
+
+const validatePositiveAmount = (value: string): boolean => {
+  const normalized = value.trim();
+  if (!normalized) {
+    return false;
+  }
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) && parsed > 0;
+};
+
+const sanitizePositiveDecimalInput = (value: string): string => {
+  const sanitized = value.replace(/[^\d.]/g, '');
+  const [integerPart, ...decimalParts] = sanitized.split('.');
+  if (decimalParts.length === 0) {
+    return sanitized;
+  }
+  return `${integerPart}.${decimalParts.join('')}`;
 };
 
 const validatePositiveIntegerAmount = (value: string): boolean => {
@@ -388,7 +401,6 @@ export default function UserCreditGrantDialog({
 }: UserCreditGrantDialogProps) {
   const { t, i18n } = useTranslation();
   const { t: tOperationsUsers } = useTranslation('module.operationsUser');
-  const precision = useEnvStore(selectCreditInputPrecision);
   const { toast } = useToast();
   const [grantMode, setGrantMode] = useState<GrantMode>('credits');
   const [creditFormState, setCreditFormState] = useState<CreditFormState>(
@@ -696,10 +708,9 @@ export default function UserCreditGrantDialog({
           'grantDialog.validation.sourceRequired',
         );
       }
-      if (!isPositiveCreditAmount(creditFormState.amount, precision)) {
+      if (!validatePositiveAmount(creditFormState.amount)) {
         nextErrors.amount = tOperationsUsers(
           'grantDialog.validation.amountRequired',
-          { precision },
         );
       }
       if (
@@ -1166,7 +1177,10 @@ export default function UserCreditGrantDialog({
                         autoComplete='off'
                         value={creditFormState.amount}
                         onChange={event =>
-                          updateCreditField('amount', event.target.value)
+                          updateCreditField(
+                            'amount',
+                            sanitizePositiveDecimalInput(event.target.value),
+                          )
                         }
                         placeholder={tOperationsUsers(
                           'grantDialog.placeholders.amount',

@@ -292,7 +292,7 @@
     "endAtInvalid": "เวลาสิ้นสุดต้องไม่ก่อนเวลาเริ่มต้น",
     "endAtRequired": "เลือกเวลาสิ้นสุด",
     "packageCampaignBenefitTypeRequired": "เลือกประเภทสิทธิประโยชน์กิจกรรม",
-    "packageCampaignBonusInvalid": "กรอกจำนวนเครดิตมากกว่า 0 แต่น้อยกว่า 10,000,000,000 โดยใช้ทศนิยมไม่เกิน {precision} ตำแหน่ง",
+    "packageCampaignBonusInvalid": "เครดิตแถมต้องมากกว่า 0",
     "packageCampaignNameRequired": "กรอกชื่อกิจกรรมแพ็กเกจ",
     "packageCampaignPriceInvalid": "ราคากิจกรรมต้องมากกว่า 0 และต่ำกว่าราคาเดิม",
     "packageCampaignProductTypeRequired": "เลือกประเภทสินค้า",

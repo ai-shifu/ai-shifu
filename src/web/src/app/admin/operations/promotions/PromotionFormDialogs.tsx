@@ -1,10 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useEnvStore } from '@/store/env-store';
-import {
-  isPositiveCreditAmount,
-  selectCreditInputPrecision,
-} from '../credit-amount';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import type {
   AdminBillingCampaignDetail,
@@ -761,7 +756,6 @@ export const PackageCampaignDialog = ({
 }) => {
   const { t, i18n } = useTranslation();
   const { t: tPromotion } = useTranslation('module.operationsPromotion');
-  const precision = useEnvStore(selectCreditInputPrecision);
   const [form, setForm] = useState<PackageCampaignFormState>(() =>
     createDefaultPackageCampaignForm(),
   );
@@ -889,11 +883,10 @@ export const PackageCampaignDialog = ({
           }
         }
       } else if (
-        !isPositiveCreditAmount(productRule.bonus_credit_amount, precision)
+        parsePositiveCampaignNumberInput(productRule.bonus_credit_amount) ===
+        null
       ) {
-        showInputError(
-          tPromotion('validation.packageCampaignBonusInvalid', { precision }),
-        );
+        showInputError(tPromotion('validation.packageCampaignBonusInvalid'));
         return;
       }
     }
