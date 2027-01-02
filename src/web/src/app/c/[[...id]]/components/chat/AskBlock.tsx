@@ -152,6 +152,7 @@ export default function AskBlock({
     !readonlyHistory;
   const [inputValue, setInputValue] = useState('');
   const draftEditRevision = useRef(0);
+  const targetDraftEditRevisionsRef = useRef(new Map<string, number>());
   const restoredFailedDraftRef = useRef(false);
   const failedDraftsRef = useRef(
     new Map<string, { text: string; images: string[] }>(),
@@ -429,6 +430,8 @@ export default function AskBlock({
     // If it fails, rollback can save the new question instead.
     failedDraftsRef.current.delete(askTargetKey);
     const submittedAtRevision = draftEditRevision.current;
+    const submittedAtTargetRevision =
+      targetDraftEditRevisionsRef.current.get(askTargetKey) ?? 0;
     setInputValue('');
     restoredFailedDraftRef.current = false;
     const submittedImages = attachedImages;
@@ -471,15 +474,23 @@ export default function AskBlock({
         return next;
       });
       const failedText = splitLearnerImages(question).text;
-      const editedAfterSend = draftEditRevision.current !== submittedAtRevision;
-      // A late failure defers the draft only when the learner left the
-      // target without editing after send. An edit or an intentional clear
-      // after send supersedes the failed question: it is never deferred, so
-      // an empty composer on revisit cannot restore it.
-      if (editedAfterSend) {
+      const editedTargetAfterSend =
+        (targetDraftEditRevisionsRef.current.get(askTargetKey) ?? 0) !==
+        submittedAtTargetRevision;
+      // An edit or intentional clear on the submitted target after send
+      // supersedes the failed question so revisiting with an empty composer
+      // cannot restore it.
+      if (editedTargetAfterSend) {
         return;
       }
-      if (liveAskTargetKeyRef.current !== askTargetKey) {
+      const editedComposerAfterSend =
+        draftEditRevision.current !== submittedAtRevision;
+      // Leaving the target or typing on another slide defers the failed draft
+      // instead of overwriting whatever is currently in the shared composer.
+      if (
+        liveAskTargetKeyRef.current !== askTargetKey ||
+        editedComposerAfterSend
+      ) {
         failedDraftsRef.current.set(askTargetKey, {
           text: failedText,
           images: submittedImages,
@@ -674,6 +685,11 @@ export default function AskBlock({
       pendingSubmissionMethodRef.current = 'button';
       if (isLive) liveVoice?.stopMicrophone();
       draftEditRevision.current += 1;
+      const currentTargetKey = liveAskTargetKeyRef.current;
+      targetDraftEditRevisionsRef.current.set(
+        currentTargetKey,
+        (targetDraftEditRevisionsRef.current.get(currentTargetKey) ?? 0) + 1,
+      );
       restoredFailedDraftRef.current = false;
       setInputValue(e.target.value);
     },
