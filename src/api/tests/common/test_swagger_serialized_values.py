@@ -1,42 +1,65 @@
 """Keep generated OpenAPI schemas aligned with serialized API values."""
 
+import pytest
 from flaskr.common.swagger import swagger_config
+from flaskr.service.learn.learn_dtos import LearnOutlineItemsWithBannerInfoDTO
 from flaskr.service.shifu.admin_dtos_courses import (
     AdminOperationCourseDetailBasicInfoDTO,
     AdminOperationCourseDetailDTO,
     AdminOperationCourseDetailMetricsDTO,
 )
-from jsonschema import validate
+from flaskr.service.shifu.admin_dtos_users import AdminOperationUserGrantBootstrapDTO
+from jsonschema import ValidationError, validate
 
 
 def _json_schema(schema: object) -> object:
-    """Convert OpenAPI 3.0 nullable/$ref schemas into JSON Schema for validation."""
+    """Convert OpenAPI 3.0 schemas into JSON Schema using OAS 3.0 rules.
+
+    Sibling keywords beside ``$ref`` are ignored. ``nullable`` is honored only
+    when ``type`` is present, and an ``enum`` still has to list ``null``.
+    Component ``$ref`` values stay as refs so self-referencing DTOs resolve.
+    """
     components = swagger_config["components"]["schemas"]
-    if not isinstance(schema, dict):
-        return schema
-    ref = schema.get("$ref")
-    if isinstance(ref, str):
-        prefix = "#/components/schemas/"
-        return _json_schema(components[ref.removeprefix(prefix)])
+    defs: dict[str, object] = {}
+    prefix = "#/components/schemas/"
 
-    converted: dict[str, object] = {}
-    for key, value in schema.items():
-        if key == "nullable":
-            continue
-        if key == "properties" and isinstance(value, dict):
-            converted[key] = {
-                name: _json_schema(property_schema)
-                for name, property_schema in value.items()
-            }
-        elif key in {"items", "additionalProperties"}:
-            converted[key] = _json_schema(value)
-        elif key in {"anyOf", "oneOf", "allOf"} and isinstance(value, list):
-            converted[key] = [_json_schema(item) for item in value]
-        else:
-            converted[key] = value
+    def convert(node: object) -> object:
+        if not isinstance(node, dict):
+            return node
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            name = ref.removeprefix(prefix)
+            if name not in defs:
+                defs[name] = {}
+                defs[name] = convert(components[name])
+            return {"$ref": f"#/$defs/{name}"}
 
-    if schema.get("nullable") is True:
-        return {"anyOf": [converted, {"type": "null"}]}
+        converted: dict[str, object] = {}
+        for key, value in node.items():
+            if key == "nullable":
+                continue
+            if key == "properties" and isinstance(value, dict):
+                converted[key] = {
+                    property_name: convert(property_schema)
+                    for property_name, property_schema in value.items()
+                }
+            elif key in {"items", "additionalProperties"}:
+                converted[key] = convert(value)
+            elif key in {"anyOf", "oneOf", "allOf"} and isinstance(value, list):
+                converted[key] = [convert(item) for item in value]
+            else:
+                converted[key] = value
+
+        if node.get("nullable") is True and "type" in node:
+            enum_values = node.get("enum")
+            if isinstance(enum_values, list) and None not in enum_values:
+                return converted
+            return {"anyOf": [converted, {"type": "null"}]}
+        return converted
+
+    converted = convert(schema)
+    if defs and isinstance(converted, dict):
+        converted = {**converted, "$defs": defs}
     return converted
 
 
@@ -96,3 +119,34 @@ def test_course_detail_metrics_schema_accepts_null_completed_user_avg_credits() 
     _validate(serialized, detail_metrics)
     _validate({**serialized, "completed_user_avg_credits": 12}, metrics_schema)
     _validate({**serialized, "completed_user_avg_credits": 5.5}, metrics_schema)
+    with pytest.raises(ValidationError):
+        _validate({**serialized, "completed_user_avg_credits": "12"}, metrics_schema)
+
+
+def test_optional_literal_schema_accepts_null_and_rejects_unknown_values() -> None:
+    schema = swagger_config["components"]["schemas"][
+        AdminOperationUserGrantBootstrapDTO.__name__
+    ]["properties"]["package_grant_restriction"]
+
+    _validate(None, schema)
+    _validate("renewal_pending", schema)
+    with pytest.raises(ValidationError):
+        _validate("not-a-restriction", schema)
+
+
+def test_optional_dto_reference_schema_accepts_null_banner_info() -> None:
+    schema = swagger_config["components"]["schemas"][
+        LearnOutlineItemsWithBannerInfoDTO.__name__
+    ]
+    banner = {
+        "title": "Welcome",
+        "pop_up_title": "Hello",
+        "pop_up_content": "Start learning",
+        "pop_up_confirm_text": "Continue",
+        "pop_up_cancel_text": "Later",
+    }
+
+    _validate({"banner_info": None, "outline_items": []}, schema)
+    _validate({"banner_info": banner, "outline_items": []}, schema)
+    with pytest.raises(ValidationError):
+        _validate({"banner_info": "Welcome", "outline_items": []}, schema)
