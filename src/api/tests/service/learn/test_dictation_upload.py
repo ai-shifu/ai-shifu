@@ -26,14 +26,9 @@ from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE
 from flaskr.service.config import config_overrides
 from flaskr.service.learn import dictation, dictation_routes
-from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
-from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
-from flaskr.service.learn.models import LearnGeneratedElement
 from flaskr.service.metering.models import BillUsageRecord
-from flaskr.service.order.consts import LEARN_STATUS_IN_PROGRESS, LEARN_STATUS_RESET
 from flaskr.service.shifu.consts import (
     ASK_MODE_DISABLE,
-    ASK_MODE_ENABLE,
     UNIT_TYPE_VALUE_GUEST,
     UNIT_TYPE_VALUE_NORMAL,
     UNIT_TYPE_VALUE_TRIAL,
@@ -46,10 +41,6 @@ from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from werkzeug.serving import make_server
 
-from tests.common.fixtures.model_factories import (
-    make_generated_element,
-    make_progress_record,
-)
 from tests.service.learn import published_course
 
 if TYPE_CHECKING:
@@ -68,16 +59,13 @@ ORIGIN = "https://learn.example.com"
 
 @dataclass
 class Lesson:
-    """An authenticated learner and active saved control backed by the test app."""
+    """An authenticated learner without a saved attempt backed by the test app."""
 
     app: Flask
     course: str
     outline: str
     learner: str
-    owner: str
     token: str
-    progress: str
-    anchor: str
     provider: Mock
     preview: bool
 
@@ -93,9 +81,7 @@ class Lesson:
         url = f"/api/learn/shifu/{self.course}/follow-up/{self.outline}/transcription"
         data = {
             "file": (BytesIO(pcm), "synthetic.pcm", "audio/pcm"),
-            "anchor_element_bid": self.anchor,
             "preview_mode": str(self.preview).lower(),
-            "input_kind": "interaction",
             **fields,
         }
         return self.app.test_client().post(
@@ -116,12 +102,7 @@ def lesson(
     _ = runtime_dependencies
     preview = getattr(request, "param", True)
     course = published_course._seed_course(app, publish=False)
-    learner, progress, anchor = (uuid4().hex for _ in range(3))
-    scope = {
-        "shifu_bid": course.course_bid,
-        "outline_bid": course.outline_bid,
-        "user_bid": learner,
-    }
+    learner = uuid4().hex
     with app.app_context(), unit_of_work():
         create_user_entity(user_bid=learner, identify=learner, nickname="Learner")
         token = generate_token(app, learner)
@@ -132,35 +113,10 @@ def lesson(
                 course_id=course.course_bid, user_id=learner, auth_type="view", status=1
             )
         )
-        db.session.add(
-            make_progress_record(
-                shifu_bid=scope["shifu_bid"],
-                outline_item_bid=scope["outline_bid"],
-                user_bid=learner,
-                progress_record_bid=progress,
-                status=LEARN_STATUS_IN_PROGRESS,
-            )
-        )
-        db.session.add(
-            make_generated_element(
-                shifu_bid=scope["shifu_bid"],
-                outline_item_bid=scope["outline_bid"],
-                user_bid=learner,
-                progress_record_bid=progress,
-                element_bid=anchor,
-                element_type="interaction",
-                is_final=1,
-                content_text="?[...Your answer]",
-            )
-        )
     if not preview:
         publish_shifu_draft(
             app, course.user_bid, course.course_bid, "", sync_summary=True
         )
-    with app.app_context(), unit_of_work():
-        source = resolve_lesson_source(app, **scope, preview_mode=preview)
-        assert stage_lesson_attempt_source(**scope, source=source.source)
-
     send = Mock(return_value="  Editable text.  ")
     monkeypatch.setitem(app.extensions, "dictation_model", send)
     # A late return must not record usage after the response has been sent.
@@ -177,10 +133,7 @@ def lesson(
         course.course_bid,
         course.outline_bid,
         learner,
-        course.user_bid,
         token,
-        progress,
-        anchor,
         send,
         preview,
     )
@@ -191,10 +144,14 @@ def lesson(
         assert BillUsageRecord.query.filter_by(shifu_bid=course.course_bid).count() == 0
 
 
-def test_authentic_lesson_answer_uses_the_site_binding_without_follow_ups(
+def test_legacy_input_fields_cannot_select_a_model_or_target_a_question(
     lesson: Lesson,
 ) -> None:
-    response = lesson.upload(dictation_model="forged/secret")
+    response = lesson.upload(
+        dictation_model="forged/secret",
+        anchor_element_bid="obsolete",
+        input_kind="interaction",
+    )
     assert response.get_json().get("data") == {"text": "Editable text."}, (
         response.get_json()
     )
@@ -210,17 +167,12 @@ def test_authentic_lesson_answer_uses_the_site_binding_without_follow_ups(
 @pytest.mark.parametrize(
     "lesson", [True, False], indirect=True, ids=["preview", "published"]
 )
-@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
 def test_dictation_releases_request_connection_before_provider_dispatch(
-    lesson: Lesson, kind: str
+    lesson: Lesson,
 ) -> None:
     """The provider must not wait with a learner's database connection checked out."""
     with lesson.app.app_context(), unit_of_work():
         engine = db.engine
-        if kind == "follow_up":
-            model = DraftShifu if lesson.preview else PublishedShifu
-            course = model.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
-            course.ask_enabled_status = ASK_MODE_ENABLE
 
     request_thread = get_ident()
     checkouts = checkins = 0
@@ -244,7 +196,7 @@ def test_dictation_releases_request_connection_before_provider_dispatch(
     event.listen(engine, "checkout", checkout)
     event.listen(engine, "checkin", checkin)
     try:
-        response = lesson.upload(input_kind=kind)
+        response = lesson.upload()
     finally:
         event.remove(engine, "checkout", checkout)
         event.remove(engine, "checkin", checkin)
@@ -344,55 +296,37 @@ def test_site_model_adds_no_queries_to_reads(
     assert on["dictation_enabled"] is True
     assert "dictation_enabled" not in history
     assert "dictation_enabled" not in active
-    assert history["elements"]
     assert active["elements"] == history["elements"]
-    assert active["elements"][0]["is_current_attempt"] is True
-    lesson.provider.assert_not_called()
-
-
-def test_preview_uses_site_readiness_without_calling_the_provider(
-    lesson: Lesson,
-) -> None:
-    url = f"/api/learn/shifu/{lesson.course}"
-    for suffix in ("", f"/records/{lesson.outline}"):
-        data = (
-            lesson.app.test_client()
-            .get(
-                f"{url}{suffix}?preview_mode=true",
-                base_url=ORIGIN,
-                headers={"Token": lesson.token},
-            )
-            .get_json()["data"]
-        )
-        if suffix:
-            assert data["elements"][0]["is_current_attempt"] is True
-        else:
-            assert data["dictation_enabled"] is True
     lesson.provider.assert_not_called()
 
 
 @pytest.mark.parametrize(
     "lesson", [True, False], indirect=True, ids=["preview", "published"]
 )
-def test_both_inputs_use_one_site_model_with_independent_permissions(
+def test_transcription_needs_no_attempt_and_never_reads_or_writes_teaching_state(
     lesson: Lesson,
 ) -> None:
-    response = lesson.upload(input_kind="follow_up")
-    assert response.get_json()["code"] != 0
-    lesson.provider.assert_not_called()
+    with lesson.app.app_context():
+        engine = db.engine
+    statements: list[str] = []
 
-    answer = lesson.upload()
-    assert answer.get_json().get("data") == {"text": "Editable text."}
+    def trace(_conn: object, _cursor: object, statement: str, *_args: object) -> None:
+        statements.append(statement.lower())
 
-    with lesson.app.app_context(), unit_of_work():
-        model = DraftShifu if lesson.preview else PublishedShifu
-        course = model.query.filter_by(shifu_bid=lesson.course, deleted=0).one()
-        course.ask_enabled_status = ASK_MODE_ENABLE
-    response = lesson.upload(input_kind="follow_up")
-    assert response.get_json().get("data") == {"text": "Editable text."}, (
-        response.get_json()
-    )
-    assert lesson.provider.call_count == 2
+    event.listen(engine, "before_cursor_execute", trace)
+    try:
+        response = lesson.upload()
+    finally:
+        event.remove(engine, "before_cursor_execute", trace)
+    assert response.get_json().get("data") == {"text": "Editable text."}
+    lesson.provider.assert_called_once()
+    for table in (
+        "learn_agent_sessions",
+        "learn_progress_records",
+        "learn_generated_elements",
+        "learn_generated_blocks",
+    ):
+        assert not any(table in sql for sql in statements), table
 
 
 def _read_publication(lesson: Lesson, suffix: str = "") -> dict:
@@ -402,30 +336,6 @@ def _read_publication(lesson: Lesson, suffix: str = "") -> dict:
         headers={"Token": lesson.token},
     )
     return response.get_json()["data"]
-
-
-def _publish(lesson: Lesson) -> None:
-    publish_shifu_draft(lesson.app, lesson.owner, lesson.course, "", sync_summary=True)
-
-
-@pytest.mark.parametrize("lesson", [False], indirect=True)
-@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
-def test_republication_keeps_the_model_and_original_input_permissions(
-    lesson: Lesson, kind: str
-) -> None:
-    with lesson.app.app_context(), unit_of_work():
-        # The pinned attempt permits questions. The next publication disables them.
-        original = PublishedShifu.query.filter_by(shifu_bid=lesson.course).one()
-        original.ask_enabled_status = ASK_MODE_ENABLE
-    records = f"/records/{lesson.outline}"
-    before = _read_publication(lesson, records)
-    _publish(lesson)
-    after = _read_publication(lesson, records)
-    assert _read_publication(lesson)["dictation_enabled"] is True
-    assert after["elements"] == before["elements"]
-    assert after["follow_up_mode"] == before["follow_up_mode"] == "text"
-    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
-    lesson.provider.assert_called_once()
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
@@ -461,10 +371,9 @@ def test_site_suspension_only_changes_the_next_request(
 @pytest.mark.parametrize(
     "fields",
     [
-        {"input_kind": "unknown"},
         {"preview_mode": "unexpected"},
-        {"anchor_element_bid": "missing"},
         {"origin": "https://unrelated.example"},
+        {"token": ""},
         {"token": "forged"},
         {"file": None},
     ],
@@ -474,56 +383,51 @@ def test_rejected_inputs_do_not_dispatch(lesson: Lesson, fields: dict) -> None:
     lesson.provider.assert_not_called()
 
 
-@pytest.mark.parametrize("lesson", [False], indirect=True)
-@pytest.mark.parametrize("kind", ["interaction", "follow_up"])
-def test_site_wide_dictation_never_borrows_another_learners_input(
-    lesson: Lesson, kind: str
-) -> None:
-    other = uuid4().hex
+def test_revoked_preview_cannot_dispatch(lesson: Lesson) -> None:
     with lesson.app.app_context(), unit_of_work():
-        create_user_entity(user_bid=other, identify=other, nickname="Other")
-        token = generate_token(lesson.app, other)
-        course = PublishedShifu.query.filter_by(
-            shifu_bid=lesson.course, deleted=0
+        permission = AiCourseAuth.query.filter_by(
+            course_id=lesson.course, user_id=lesson.learner
         ).one()
-        course.ask_enabled_status = ASK_MODE_ENABLE
-    assert lesson.upload(token=token, input_kind=kind).get_json()["code"] != 0
+        permission.status = 0
+    assert lesson.upload().get_json()["code"] != 0
     lesson.provider.assert_not_called()
-    assert lesson.upload(input_kind=kind).get_json()["code"] == 0
 
 
-@pytest.mark.parametrize(
-    "control",
-    [
-        "?[Tea|Coffee]",
-        "?[%{{sys_lesson_feedback_score}}1|2|...Feedback]",
-        "?[Login//_sys_login|...Other]",
-        "?[Print//_sys_print|...Other]",
-    ],
-)
-def test_answer_requires_an_editable_non_system_input(
-    lesson: Lesson, control: str
+@pytest.mark.parametrize("lesson", [False], indirect=True)
+@pytest.mark.parametrize("case", ["hidden", "another-course"])
+def test_lesson_must_be_visible_in_the_requested_course(
+    lesson: Lesson, case: str
 ) -> None:
-    with lesson.app.app_context(), unit_of_work():
-        row = LearnGeneratedElement.query.filter_by(element_bid=lesson.anchor).one()
-        row.content_text = control
+    from flaskr.service.shifu.models import PublishedOutlineItem
+
+    if case == "hidden":
+        with lesson.app.app_context(), unit_of_work():
+            item = PublishedOutlineItem.query.filter_by(
+                shifu_bid=lesson.course, outline_item_bid=lesson.outline, deleted=0
+            ).one()
+            item.hidden = 1
+    else:
+        lesson.outline = published_course._seed_course(
+            lesson.app, publish=True
+        ).outline_bid
     assert lesson.upload().get_json()["code"] != 0
     lesson.provider.assert_not_called()
 
 
 @pytest.mark.parametrize(
-    ("price", "lesson_type", "allowed"),
+    ("price", "lesson_type", "purchased", "allowed"),
     [
-        pytest.param(0, UNIT_TYPE_VALUE_NORMAL, True, id="free"),
-        pytest.param(10, UNIT_TYPE_VALUE_NORMAL, False, id="deleted-order"),
-        pytest.param(10, UNIT_TYPE_VALUE_TRIAL, True, id="trial"),
-        pytest.param(10, UNIT_TYPE_VALUE_GUEST, True, id="guest"),
-        pytest.param(10, 499, False, id="unknown-type"),
+        pytest.param(0, UNIT_TYPE_VALUE_NORMAL, False, True, id="free"),
+        pytest.param(10, UNIT_TYPE_VALUE_NORMAL, False, False, id="deleted-order"),
+        pytest.param(10, UNIT_TYPE_VALUE_NORMAL, True, True, id="purchased"),
+        pytest.param(10, UNIT_TYPE_VALUE_TRIAL, False, True, id="trial"),
+        pytest.param(10, UNIT_TYPE_VALUE_GUEST, False, True, id="guest"),
+        pytest.param(10, 499, False, False, id="unknown-type"),
     ],
 )
 @pytest.mark.parametrize("lesson", [False], indirect=True)
 def test_dictation_matches_ordinary_lesson_access(
-    lesson: Lesson, price: int, lesson_type: int, allowed: bool
+    lesson: Lesson, price: int, lesson_type: int, purchased: bool, allowed: bool
 ) -> None:
     from flaskr.service.order.consts import ORDER_STATUS_SUCCESS
     from flaskr.service.order.models import Order
@@ -545,7 +449,7 @@ def test_dictation_matches_ordinary_lesson_access(
                     shifu_bid=lesson.course,
                     user_bid=lesson.learner,
                     status=ORDER_STATUS_SUCCESS,
-                    deleted=1,
+                    deleted=0 if purchased else 1,
                 )
             )
 
@@ -557,77 +461,14 @@ def test_dictation_matches_ordinary_lesson_access(
         lesson.provider.assert_not_called()
 
 
-@pytest.mark.parametrize("case", ["revoked_preview", "reset", "completed", "advanced"])
-def test_a_stale_or_unauthorized_control_cannot_dispatch(
-    lesson: Lesson, case: str
-) -> None:
-    from flaskr.service.learn.agent.rewind import turn_record
-    from flaskr.service.learn.models import LearnProgressRecord
-    from flaskr.service.order.consts import LEARN_STATUS_COMPLETED
-    from flaskr.service.shifu.consts import BLOCK_TYPE_MDCONTENT_VALUE
-
-    from tests.common.fixtures.model_factories import make_generated_block
-
-    with lesson.app.app_context(), unit_of_work():
-        if case == "revoked_preview":
-            permission = AiCourseAuth.query.filter_by(
-                course_id=lesson.course, user_id=lesson.learner
-            ).one()
-            permission.status = 0
-        elif case == "advanced":
-            anchor = LearnGeneratedElement.query.filter_by(
-                element_bid=lesson.anchor
-            ).one()
-            anchor.generated_block_bid = uuid4().hex
-            document = {
-                "messages": 0,
-                "memory": {},
-                "pending": [],
-                "answers": {},
-                "turn": 1,
-                "finished": False,
-            }
-            scope = {
-                "progress_record_bid": lesson.progress,
-                "shifu_bid": lesson.course,
-                "outline_item_bid": lesson.outline,
-                "user_bid": lesson.learner,
-                "type": BLOCK_TYPE_MDCONTENT_VALUE,
-                "status": 1,
-            }
-            db.session.add_all(
-                [
-                    make_generated_block(
-                        **scope,
-                        generated_block_bid=anchor.generated_block_bid,
-                        position=1,
-                        block_content_conf=turn_record(document, []),
-                    ),
-                    make_generated_block(
-                        **scope,
-                        generated_block_bid=uuid4().hex,
-                        position=2,
-                        block_content_conf=turn_record(
-                            {**document, "messages": 2, "turn": 2},
-                            ["Entered elsewhere"],
-                        ),
-                    ),
-                ]
-            )
-        else:
-            progress = LearnProgressRecord.query.filter_by(
-                progress_record_bid=lesson.progress
-            ).one()
-            progress.status = (
-                LEARN_STATUS_RESET if case == "reset" else LEARN_STATUS_COMPLETED
-            )
-    assert lesson.upload().get_json()["code"] != 0
-    lesson.provider.assert_not_called()
+def test_accepts_the_longest_recording(lesson: Lesson) -> None:
+    assert lesson.upload(PCM * 480).get_json()["data"] == {"text": "Editable text."}
+    lesson.provider.assert_called_once()
 
 
 @pytest.mark.parametrize(
     "pcm",
-    [b"", PCM[:-2], PCM + b"x", bytes(len(PCM)), PCM * 481],
+    [b"", PCM[:-2], PCM + b"x", bytes(len(PCM)), PCM * 480 + b"xx"],
     ids=["empty", "short", "unaligned", "silence", "too-long"],
 )
 def test_pcm_must_fit_the_completed_recording_contract(
@@ -798,9 +639,7 @@ def test_cookie_upload_through_the_standard_api_proxy(
             base_url="http://learn.example.com",
             headers=headers,
             data={
-                "anchor_element_bid": lesson.anchor,
                 "preview_mode": "true",
-                "input_kind": "interaction",
                 "file": (BytesIO(PCM), "clip.pcm", "audio/pcm"),
             },
         )
@@ -941,9 +780,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             "X-Forwarded-Port": "1",
         }
         fields = {
-            "anchor_element_bid": lesson.anchor,
             "preview_mode": "true",
-            "input_kind": "interaction",
         }
         with httpx.Client(timeout=10, trust_env=False) as client:
             for retry in range(20):

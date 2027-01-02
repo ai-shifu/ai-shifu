@@ -50,7 +50,7 @@ export function useDictation({
   enabled: boolean;
   getField: () => HTMLTextAreaElement | null | undefined;
   mode: 'text' | 'live_voice' | 'read' | 'listen';
-  target: DictationTarget;
+  target: DictationTarget & { elementBid: string };
   value: string;
   draftRevision?: unknown;
   applyEdit: (edit: { draft: string; replacement: string }) => boolean | void;
@@ -58,7 +58,7 @@ export function useDictation({
   const { t } = useTranslation();
   const onUnavailable = useDictationRejectionHandler();
   const learnerId = useUserStore(state => state.userInfo?.user_id);
-  const isAnswer = target.inputKind === 'interaction';
+  const isAnswer = mode === 'read' || mode === 'listen';
   const { trackEvent } = useTracking();
   const { requestExclusive, releaseExclusive } = useExclusiveAudio();
   const [phase, setPhase] = useState<Phase>('idle');
@@ -90,7 +90,6 @@ export function useDictation({
     controlledValue,
     learnerId,
     draftRevision,
-    target.inputKind,
   ]);
 
   // Restore the selection without focusing the field or opening a mobile keyboard.

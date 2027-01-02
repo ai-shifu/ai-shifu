@@ -10,49 +10,18 @@ from flaskr.common.http import make_common_response, sensitive_body
 from flaskr.common.shifu_context import with_shifu_context
 from flaskr.dao import db, invalidate_session
 from flaskr.service.common.models import raise_error, raise_param_error
-from flaskr.service.learn.agent.lesson_entry import (
-    is_pending_lesson_answer,
-    resolve_ordinary_lesson,
-)
-from flaskr.service.learn.const import CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
 from flaskr.service.learn.dictation import (
     MAX_MULTIPART_BYTES,
     transcribe_recording,
 )
-from flaskr.service.learn.elements.history import is_teaching_element
-from flaskr.service.learn.learn_dtos import ElementType
 from flaskr.service.learn.lesson_request import (
-    lesson_ask_info,
-    load_lesson_anchor,
     request_user_bid,
     require_allowed_origin,
+    require_course_access,
 )
-from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
-from flaskr.service.order.consts import LEARN_STATUS_COMPLETED, LEARN_STATUS_IN_PROGRESS
-from flaskr.service.shifu.consts import ASK_MODE_DISABLE
-from markdownflow import InteractionParser
 
 if TYPE_CHECKING:
     from flask import Flask, Response
-    from flaskr.service.learn.models import LearnGeneratedElement
-
-
-def _require_answer_input(
-    app: Flask, anchor: LearnGeneratedElement, element_bid: str
-) -> None:
-    if anchor.element_type != ElementType.INTERACTION.value or not anchor.is_final:
-        raise_param_error("anchor_element_bid")
-    control = InteractionParser().parse(anchor.content_text or "")
-    if (
-        "question" not in control
-        or control.get("variable") == CONTEXT_INTERACTION_LESSON_FEEDBACK_SCORE
-        or any(
-            option["value"].strip().startswith("_sys_")
-            for option in control.get("buttons", [])
-        )
-        or not is_pending_lesson_answer(app, anchor, element_bid)
-    ):
-        raise_param_error("anchor_element_bid")
 
 
 def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> None:
@@ -65,7 +34,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
     @sensitive_body(max_bytes=MAX_MULTIPART_BYTES)
     @with_shifu_context()
     def transcribe_lesson_input(shifu_bid: str, outline_bid: str) -> Response:
-        """Check the active input and transcribe using the site model."""
+        """Authorize lesson access and return text for an editable draft."""
         user_bid = request_user_bid()
         if not user_bid:
             raise_error("server.user.userNotLogin")
@@ -73,52 +42,20 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         require_allowed_origin(app, allow_oauth_origins=False)
         if request.mimetype != "multipart/form-data":
             raise_param_error("file")
-        input_kind = request.form.get("input_kind", "follow_up")
-        if input_kind not in {"follow_up", "interaction"}:
-            raise_param_error("input_kind")
         preview = request.form.get("preview_mode", "false")
-        element = request.form.get("anchor_element_bid", "").strip()
-        if preview not in {"true", "false"} or not element or len(element) > 64:
-            raise_param_error("anchor_element_bid")
+        if preview not in {"true", "false"}:
+            raise_param_error("preview_mode")
         files = request.files.getlist("file")
         if len(files) != 1 or len(request.files) != 1:
             raise_param_error("file")
 
-        scope = {
-            "shifu_bid": shifu_bid,
-            "outline_bid": outline_bid,
-            "user_bid": user_bid,
-        }
-        preview_mode = preview == "true"
-        if preview_mode:
-            require_shifu_preview_permission(app, user_bid, shifu_bid)
-        source = resolve_ordinary_lesson(app, **scope, preview_mode=preview_mode)
-        progress_statuses = (LEARN_STATUS_IN_PROGRESS,)
-        if input_kind == "follow_up":
-            progress_statuses += (LEARN_STATUS_COMPLETED,)
-        anchor = load_lesson_anchor(
-            **scope, anchor_element_bid=element, progress_statuses=progress_statuses
+        require_course_access(
+            app,
+            shifu_bid=shifu_bid,
+            outline_bid=outline_bid,
+            user_bid=user_bid,
+            preview_mode=preview == "true",
         )
-        if (
-            anchor.progress_record_bid != source.progress_record_bid
-            or not is_teaching_element(anchor)
-        ):
-            raise_param_error("anchor_element_bid")
-        if input_kind == "interaction":
-            _require_answer_input(app, anchor, element)
-        elif (
-            lesson_ask_info(
-                app,
-                shifu_bid=shifu_bid,
-                outline_bid=outline_bid,
-                progress_record_bid=anchor.progress_record_bid,
-                preview_mode=preview_mode,
-                source=source,
-            ).ask_mode
-            == ASK_MODE_DISABLE
-        ):
-            raise_param_error("follow_up")
-
         model = get_dictation_model(app)
         if model is None:
             raise_error("server.learn.dictationUnavailable")

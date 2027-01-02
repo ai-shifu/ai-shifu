@@ -35,7 +35,6 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_ask_conversation_context,
 )
-from flaskr.service.learn.exceptions import PaidError
 from flaskr.service.learn.gemini_live_token import (
     GEMINI_LIVE_CONSTRAINED_ENDPOINT,
     GEMINI_LIVE_TOKEN_CONNECT_SECONDS,
@@ -48,18 +47,14 @@ from flaskr.service.learn.gemini_live_token import (
     build_gemini_live_history_message,
     mint_gemini_live_ephemeral_token,
 )
-from flaskr.service.learn.lesson_access import require_requested_lesson_access
-from flaskr.service.learn.lesson_request import (
-    lesson_ask_info as _lesson_ask_info,
-)
-from flaskr.service.learn.lesson_request import (
-    load_lesson_anchor as _load_anchor,
-)
 from flaskr.service.learn.lesson_request import (
     request_user_bid as _request_user_bid,
 )
 from flaskr.service.learn.lesson_request import (
     require_allowed_origin as _require_allowed_origin,
+)
+from flaskr.service.learn.lesson_request import (
+    require_course_access as _require_course_access,
 )
 from flaskr.service.learn.live_ask_admission import (
     AdmissionRequest,
@@ -115,13 +110,17 @@ from flaskr.service.learn.live_ask_session_store import (
     touch_live_ask_session,
 )
 from flaskr.service.learn.live_ask_trace import LiveAskTrace
+from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
 from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
+from flaskr.service.learn.utils_v2 import get_ask_info_v2
+from flaskr.service.order.consts import LEARN_STATUS_RESET
 from flaskr.service.shifu.api import get_effective_ask_provider_config
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
 from flaskr.service.user.api import load_user_aggregate
 from flaskr.util.datetime import to_utc_iso
 from flaskr.util.prompt_loader import load_prompt_template
 from flaskr.util.uuid import generate_id
+from sqlalchemy import or_
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -156,27 +155,46 @@ def _validate_token_deadlines(
         raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
 
 
-def _require_course_access(
-    app: Flask,
+def _load_anchor(
     *,
     shifu_bid: str,
     outline_bid: str,
     user_bid: str,
-    preview_mode: bool,
-) -> None:
-    if preview_mode:
-        require_shifu_preview_permission(app, user_bid, shifu_bid)
-    try:
-        require_requested_lesson_access(
-            app,
-            user_bid=user_bid,
-            shifu_bid=shifu_bid,
-            outline_bid=outline_bid,
-            preview_mode=preview_mode,
+    anchor_element_bid: str,
+) -> LearnGeneratedElement:
+    row = (
+        LearnGeneratedElement.query.join(
+            LearnProgressRecord,
+            LearnProgressRecord.progress_record_bid
+            == LearnGeneratedElement.progress_record_bid,
         )
-    except PaidError:
-        # PaidError carries the message key; Live answers with the localized text.
-        raise_error("server.order.courseNotPaid")
+        .filter(
+            LearnProgressRecord.user_bid == user_bid,
+            LearnProgressRecord.shifu_bid == shifu_bid,
+            LearnProgressRecord.outline_item_bid == outline_bid,
+            LearnProgressRecord.deleted == 0,
+            LearnProgressRecord.status != LEARN_STATUS_RESET,
+            LearnGeneratedElement.shifu_bid == shifu_bid,
+            LearnGeneratedElement.outline_item_bid == outline_bid,
+            LearnGeneratedElement.user_bid == user_bid,
+            LearnGeneratedElement.event_type == "element",
+            or_(
+                LearnGeneratedElement.element_bid == anchor_element_bid,
+                LearnGeneratedElement.target_element_bid == anchor_element_bid,
+            ),
+            LearnGeneratedElement.deleted == 0,
+            LearnGeneratedElement.status == 1,
+        )
+        .order_by(
+            LearnGeneratedElement.sequence_number.desc(),
+            LearnGeneratedElement.run_event_seq.desc(),
+            LearnGeneratedElement.id.desc(),
+        )
+        .first()
+    )
+    if row is None or not str(row.progress_record_bid or "").strip():
+        raise_param_error("anchor_element_bid")
+    return row
 
 
 def _resolve_live_config(
@@ -188,13 +206,18 @@ def _resolve_live_config(
     preview_mode: bool,
     source: ResolvedLessonSource | None = None,
 ) -> tuple[object, str]:
-    ask_info = _lesson_ask_info(
+    source_options = (
+        {"struct": source.structure, "allow_retired_draft": source.source.preview_mode}
+        if source is not None and source.structure is not None
+        else {}
+    )
+    ask_info = get_ask_info_v2(
         app,
-        shifu_bid=shifu_bid,
-        outline_bid=outline_bid,
-        progress_record_bid=progress_record_bid,
-        preview_mode=preview_mode,
-        source=source,
+        shifu_bid,
+        outline_bid,
+        progress_record_bid,
+        source.source.preview_mode if source is not None else preview_mode,
+        **source_options,
     )
     if ask_info.ask_mode == ASK_MODE_DISABLE:
         raise_param_error("ask")

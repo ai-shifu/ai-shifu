@@ -13,7 +13,6 @@ const record = {
   element_bid: 'fixture-interaction',
   generated_block_bid: 'fixture-block',
   content: '?[%{{fixture_answer}}...Write a sample answer]',
-  is_current_attempt: true,
   is_marker: true,
   is_new: false,
   is_renderable: true,
@@ -74,10 +73,7 @@ for (const mode of ['read', 'listen'] as const) {
       ]),
     ).toEqual([17, 17]);
     expect(uploads).toHaveLength(1);
-    expect(uploads[0].toString()).toMatch(
-      /name="input_kind"\r\n\r\ninteraction/,
-    );
-    expect(uploads[0].toString()).toContain('fixture-interaction');
+    expect(uploads[0].toString()).not.toContain('fixture-interaction');
     expect(answers).toEqual([]);
     expect(await capture()).toEqual({ opens: 1, stops: 1 });
   });
@@ -384,7 +380,7 @@ for (const siteEnabled of [false, true]) {
   });
 }
 
-test('answered, inactive and older questions do not offer dictation', async ({
+test('answered and older questions do not offer dictation', async ({
   page,
 }) => {
   const { mic } = await openAnswer(page, 'read', {
@@ -400,12 +396,6 @@ test('answered, inactive and older questions do not offer dictation', async ({
         element_bid: 'previous-interaction',
         content: '?[%{{previous}}...Previous answer]',
         user_input: 'Already submitted',
-      },
-      {
-        ...record,
-        element_bid: 'inactive-interaction',
-        is_current_attempt: false,
-        content: '?[%{{inactive}}...Inactive answer]',
       },
     ],
   });
@@ -553,9 +543,7 @@ test.describe('Submitting answers on a phone', () => {
       await stop.tap();
       await expect(field).toHaveValue(text);
       const bid = `${key}-interaction`;
-      expect(uploads[index].toString()).toContain(
-        `name="anchor_element_bid"\r\n\r\n${bid}\r\n`,
-      );
+      expect(uploads[index].toString()).not.toContain(bid);
       const edited = `${text} for ${key}`;
       await field.fill(edited);
       expect(requests).toHaveLength(index);
@@ -615,12 +603,6 @@ for (const [name, layout] of Object.entries(layouts)) {
       await expect(draft).toHaveValue('Second draft spoken words');
       await expect(first).toHaveValue('spoken words');
       expect(uploads).toHaveLength(2);
-      expect(uploads[0].toString()).toContain(
-        'name="anchor_element_bid"\r\n\r\nfirst-interaction\r\n',
-      );
-      expect(uploads[1].toString()).toContain(
-        `name="anchor_element_bid"\r\n\r\n${record.element_bid}\r\n`,
-      );
       expect(answers).toEqual([]);
     });
 

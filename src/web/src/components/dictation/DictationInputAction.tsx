@@ -7,7 +7,7 @@ import { useDictation } from './use-dictation';
 import styles from './DictationBar.module.scss';
 
 type Props = {
-  target: Omit<DictationTarget, 'inputKind'>;
+  target: DictationTarget & { elementBid: string };
   attachments: readonly string[];
 } & (
   | (InputActionProps & { mode: 'read' | 'listen' | 'text' })
@@ -20,7 +20,7 @@ type Props = {
 );
 
 export function DictationInputAction(props: Props) {
-  const enabled = useDictationEnabled(props.target.elementBid);
+  const enabled = useDictationEnabled();
   return enabled && props.target.elementBid ? (
     <InputControls {...props} />
   ) : null;
@@ -34,7 +34,7 @@ function InputControls(props: Props) {
     enabled: !disabled,
     getField: () => controls.current?.parentElement?.querySelector('textarea'),
     mode,
-    target: answer ? { ...target, inputKind: 'interaction' } : target,
+    target,
     value,
     draftRevision: attachments,
     applyEdit: ({ draft, replacement }) =>

@@ -19,7 +19,6 @@ export enum ChatContentItemType {
 }
 
 export interface ChatContentItem {
-  isCurrentAttempt?: boolean;
   content?: string;
   customRenderBar?: (() => ReactNode | null) | ComponentType<any>;
   user_input?: string;

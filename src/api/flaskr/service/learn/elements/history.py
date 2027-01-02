@@ -181,97 +181,6 @@ def _historical_user_input(row: LearnGeneratedElement, inputs: dict[str, str]) -
     )
 
 
-def load_attempt_interaction_aliases(
-    anchor: LearnGeneratedElement,
-) -> tuple[list[LearnGeneratedElement], dict[str, str]]:
-    """Match reissued questions within a single saved attempt."""
-    rows = LearnGeneratedElement.query.filter_by(
-        progress_record_bid=anchor.progress_record_bid,
-        user_bid=anchor.user_bid,
-        shifu_bid=anchor.shifu_bid,
-        outline_item_bid=anchor.outline_item_bid,
-        event_type="element",
-        element_type=ElementType.INTERACTION.value,
-        deleted=0,
-        status=1,
-    ).all()
-    aliases: dict[str, dict[str, str]] = {}
-    _load_interaction_user_input_by_block_bid(rows, repeated_controls=aliases)
-    return rows, aliases.get(anchor.progress_record_bid, {})
-
-
-def is_teaching_element(row: LearnGeneratedElement) -> bool:
-    """Recognize stored teaching elements, including final lesson controls."""
-    if row.role == "ui":
-        return row.element_type == ElementType.INTERACTION.value and bool(row.is_final)
-    return row.role == "teacher" and row.element_type not in {
-        ElementType.ASK.value,
-        ElementType.ANSWER.value,
-    }
-
-
-def is_pending_legacy_answer(anchor: LearnGeneratedElement) -> bool:
-    """Check the last teaching position when no native session exists."""
-    scope = {
-        "progress_record_bid": anchor.progress_record_bid,
-        "shifu_bid": anchor.shifu_bid,
-        "outline_item_bid": anchor.outline_item_bid,
-        "user_bid": anchor.user_bid,
-        "deleted": 0,
-        "status": 1,
-    }
-    latest = (
-        LearnGeneratedBlock.query.filter_by(**scope)
-        .filter(
-            LearnGeneratedBlock.type.notin_(
-                [BLOCK_TYPE_MDASK_VALUE, BLOCK_TYPE_MDANSWER_VALUE]
-            ),
-        )
-        .order_by(LearnGeneratedBlock.position.desc(), LearnGeneratedBlock.id.desc())
-        .first()
-    )
-    if latest is None:
-        if anchor.generated_block_bid:
-            return False
-        # Older standalone element history still has an ordered teaching position.
-        current = (
-            LearnGeneratedElement.query.with_entities(LearnGeneratedElement.id)
-            .filter_by(**scope, role="teacher", event_type="element")
-            .filter(
-                LearnGeneratedElement.element_type.notin_(
-                    [ElementType.ASK.value, ElementType.ANSWER.value]
-                )
-            )
-            .order_by(
-                LearnGeneratedElement.sequence_number.desc(),
-                LearnGeneratedElement.run_event_seq.desc(),
-                LearnGeneratedElement.id.desc(),
-            )
-            .first()
-        )
-        return current is not None and current.id == anchor.id
-    if latest.type == BLOCK_TYPE_MDINTERACTION_VALUE:
-        return (
-            latest.generated_block_bid == anchor.generated_block_bid
-            and not (latest.generated_content or "").strip()
-        )
-    if latest.generated_block_bid == anchor.generated_block_bid:
-        return True
-
-    # Reloaded history keeps the first element ID for a question that is
-    # reissued. Require a proven alias on the latest turn in this attempt.
-    controls, aliases = load_attempt_interaction_aliases(anchor)
-    anchor_bid = anchor.target_element_bid or anchor.element_bid
-    original_bid = aliases.get(anchor_bid, anchor_bid)
-    return any(
-        row.generated_block_bid == latest.generated_block_bid
-        and is_teaching_element(row)
-        and row.is_final
-        and aliases.get(row.target_element_bid or row.element_bid) == original_bid
-        for row in controls
-    )
-
-
 def _load_progress_bid_by_generated_block_bid(
     progress_record_bids: list[str],
 ) -> tuple[dict[str, str], dict[str, list[LearnGeneratedBlock]]]:
@@ -784,7 +693,6 @@ def _remap_ask_anchor(element: ElementDTO, aliases: dict[str, str]) -> None:
 def _merge_progress_elements(
     *,
     progress_records: list[LearnProgressRecord],
-    latest_progress: LearnProgressRecord | None,
     rows: list[LearnGeneratedElement],
     progress_bid_by_generated_block_bid: dict[str, str],
     active_blocks_by_progress_bid: dict[str, list[LearnGeneratedBlock]],
@@ -832,9 +740,6 @@ def _merge_progress_elements(
             include_non_navigable=include_non_navigable,
         )
         for element in persisted_elements:
-            # Merged history includes earlier attempts and synthesized legacy
-            # controls. Only persisted elements can identify a current input.
-            element.is_current_attempt = progress_record is latest_progress
             _remap_ask_anchor(element, aliases)
         for event in persisted_events or ():
             if isinstance(event.content, ElementDTO):
@@ -974,7 +879,6 @@ def get_listen_element_record(
         )
         collected_elements, collected_events = _merge_progress_elements(
             progress_records=progress_records,
-            latest_progress=latest_progress,
             rows=rows,
             progress_bid_by_generated_block_bid=progress_bid_map,
             active_blocks_by_progress_bid=active_blocks_by_progress_bid,

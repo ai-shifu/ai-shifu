@@ -2012,7 +2012,6 @@ export const LessonConversation = ({
   );
   return (
     <DictationAvailability
-      items={itemByGeneratedBid}
       enabled={
         isLoading ||
         isPreparingLessonPdf ||

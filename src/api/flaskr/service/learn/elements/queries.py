@@ -33,6 +33,31 @@ def _load_latest_active_element_row(
     )
 
 
+def _repeated_anchor_aliases(anchor: LearnGeneratedElement) -> dict[str, str]:
+    if anchor.element_type != ElementType.INTERACTION.value:
+        return {}
+
+    from flaskr.service.learn.elements.history import (
+        _load_interaction_user_input_by_block_bid,
+    )
+
+    controls = LearnGeneratedElement.query.filter_by(
+        progress_record_bid=anchor.progress_record_bid,
+        user_bid=anchor.user_bid,
+        shifu_bid=anchor.shifu_bid,
+        outline_item_bid=anchor.outline_item_bid,
+        event_type="element",
+        element_type=ElementType.INTERACTION.value,
+        deleted=0,
+        status=1,
+    ).all()
+    aliases_by_progress: dict[str, dict[str, str]] = {}
+    _load_interaction_user_input_by_block_bid(
+        controls, repeated_controls=aliases_by_progress
+    )
+    return aliases_by_progress.get(anchor.progress_record_bid, {})
+
+
 def find_ask_element_rows(
     progress_record_bid: str,
     anchor_element_bid: str,
@@ -60,16 +85,14 @@ def find_ask_element_rows(
         .all()
     )
     payloads = {row.id: _deserialize_payload(row.payload or "") for row in rows}
-    aliases = {}
-    if anchor.element_type == ElementType.INTERACTION.value and any(
-        payload.anchor_element_bid != anchor_element_bid
-        for payload in payloads.values()
-    ):
-        from flaskr.service.learn.elements.history import (
-            load_attempt_interaction_aliases,
+    aliases = (
+        _repeated_anchor_aliases(anchor)
+        if any(
+            payload.anchor_element_bid != anchor_element_bid
+            for payload in payloads.values()
         )
-
-        _, aliases = load_attempt_interaction_aliases(anchor)
+        else {}
+    )
     original_anchor = aliases.get(anchor_element_bid, anchor_element_bid)
     matched_rows = [
         row

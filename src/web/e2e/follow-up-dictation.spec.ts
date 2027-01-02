@@ -13,7 +13,6 @@ const record = {
   element_bid: 'fixture-content',
   generated_block_bid: 'fixture-block',
   content: 'Teaching content',
-  is_current_attempt: true,
   is_marker: true,
   is_new: false,
   is_renderable: true,
@@ -69,7 +68,7 @@ test('keyboard Stop inserts editable speech and preserves the selection', async 
     await draft.evaluate((field: HTMLTextAreaElement) => field.selectionStart),
   ).toBe(17);
   expect(uploads).toHaveLength(1);
-  expect(uploads[0].toString()).toContain('fixture-content');
+  expect(uploads[0].toString()).not.toContain('fixture-content');
   expect(questions).toEqual([]);
   expect(await capture()).toEqual({ opens: 1, stops: 1 });
 });

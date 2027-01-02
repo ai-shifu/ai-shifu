@@ -8,8 +8,10 @@ when follow-ups are disabled. Preview uses the normal preview permissions.
 
 A blank model leaves typing unchanged. The course response reports local
 model availability. Displaying the microphone makes no network probes.
-The API checks lesson access and the active input before sending a recording
-to the provider.
+Before each provider call the API checks the learner's current lesson access,
+including purchase and draft preview permissions. An authorized learner can
+transcribe without an active question, even from an outdated page. Only
+submission checks which answer or follow-up the learner can send.
 
 ## Selecting a provider
 

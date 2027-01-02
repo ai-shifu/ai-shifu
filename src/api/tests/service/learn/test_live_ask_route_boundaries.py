@@ -85,9 +85,9 @@ def test_proxy_transport_and_explicit_allowlist_accept_only_matching_origins(
 
 def test_live_access_stops_at_denied_preview_permission(monkeypatch: object) -> None:
     check = Mock()
-    monkeypatch.setattr(live, "require_requested_lesson_access", check)
+    monkeypatch.setattr(lesson_request, "require_requested_lesson_access", check)
     monkeypatch.setattr(
-        live,
+        lesson_request,
         "require_shifu_preview_permission",
         Mock(side_effect=AppError("denied", 401)),
     )
@@ -109,7 +109,7 @@ def live_config(monkeypatch: object) -> object:
         ask_model=live.GEMINI_LIVE_MODEL_ID,
         ask_provider_config={"provider": "llm", "mode": "provider_only", "config": {}},
     )
-    monkeypatch.setattr(lesson_request, "get_ask_info_v2", lambda *_: info)
+    monkeypatch.setattr(live, "get_ask_info_v2", lambda *_: info)
     monkeypatch.setattr(
         live, "get_effective_ask_provider_config", lambda config: config
     )

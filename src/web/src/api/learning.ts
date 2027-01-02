@@ -10,9 +10,7 @@ import type { CreditInsufficientAudience } from '@/lib/credit-insufficient-toast
 export type DictationTarget = {
   shifuBid: string;
   outlineBid: string;
-  elementBid: string;
   preview: boolean;
-  inputKind?: 'interaction';
 };
 
 export const transcribeInput = (
@@ -21,8 +19,6 @@ export const transcribeInput = (
   signal: AbortSignal,
 ): Promise<{ text: string }> => {
   const body = new FormData();
-  body.append('anchor_element_bid', target.elementBid);
-  if (target.inputKind) body.append('input_kind', target.inputKind);
   body.append('preview_mode', String(target.preview));
   body.append('file', pcm, 'dictation.pcm');
   return request.post(
@@ -147,7 +143,6 @@ export interface StudyRecordPayload {
 }
 
 export interface StudyRecordItem {
-  is_current_attempt?: boolean;
   element_type: ElementType;
   element_bid: string;
   element_index?: number;

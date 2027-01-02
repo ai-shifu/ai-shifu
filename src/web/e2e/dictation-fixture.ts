@@ -166,7 +166,15 @@ export async function openDictationLesson(
       pathname === `${courseApi}/follow-up/${lessonId}/transcription` &&
       request.method() === 'POST'
     ) {
-      uploads.push(request.postDataBuffer()!);
+      const upload = request.postDataBuffer()!;
+      const fields = Array.from(
+        upload
+          .toString()
+          .matchAll(/Content-Disposition: form-data; name="([^"]+)"/gi),
+        match => match[1],
+      );
+      expect(fields.sort()).toEqual(['file', 'preview_mode']);
+      uploads.push(upload);
       if (options.transcribe) return options.transcribe(route);
       return route.fulfill({
         json: { code: 0, data: { text: 'spoken words' } },

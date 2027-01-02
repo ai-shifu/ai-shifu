@@ -8,6 +8,8 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 
 ## Progress
 
+- [x] 2027-01-02 UTC. Verified lesson access, no teaching state queries and per-question submission across a mobile reload.
+
 - [x] 2026-12-22 UTC. Verified transcription with simulated providers, including [DashScope](https://github.com/LollaFox/ai-shifu/issues/51).
 - [x] 2026-12-22 UTC. Authorize recording uploads in [#53](https://github.com/LollaFox/ai-shifu/issues/53).
 - [x] 2026-12-22 04:23 UTC. Integrate follow-up capture in [#55](https://github.com/LollaFox/ai-shifu/issues/55).
@@ -54,9 +56,9 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
   in-flight capacity bounded, preserve lesson access checks, and let a learner
   retry after a failed call. The provider determines when it will accept requests again.
 
-- 2027-01-01 UTC. Merged history identifies the current attempt independently
-  of the speech provider. Reuse the existing lesson access and targeted answer
-  checks on upload so a stale control cannot start a paid call.
+- 2027-01-02 UTC. Share lesson authorization with Live. An authorized learner
+  can transcribe from an old control. The upload needs no question identifier
+  or saved attempt. Keep answer and follow-up checks on submission.
   Keep the provider deadline independent of UI cancellation. A timed-out
   transport holds its capacity until it stops.
 
@@ -83,21 +85,19 @@ the existing written input path. [Spec and acceptance criteria](https://github.c
 ## Outcomes & Retrospective
 
 The learner course and history reads issue the same queries with and
-without dictation. All 39 browser cases passed, including moving the
-selection during transcription and submitting sibling answers one at a
-time across a mobile reload. The course tables remain unchanged.
+without dictation. Browser coverage includes moving the selection during
+transcription and submitting sibling answers one at a time across a mobile reload. The course tables remain unchanged.
 
 ## Context and Orientation
 
 The model binding lives under `flaskr.api.dictation`. The API checks lesson
-access and input eligibility. MarkdownFlow owns the answer draft and
+access. MarkdownFlow owns the answer draft and
 submission. See
 [operator setup](../../../INSTALL_MANUAL.md#course-dictation).
 
 ## Plan of Work
 
-Check the input against the retained attempt, authorize the requested lesson,
-admit one invocation and return the transcript.
+Authorize the requested lesson, validate the recording and return the transcript.
 
 ## Concrete Steps
 
@@ -109,7 +109,7 @@ follow-up dictation Playwright suites against the learner app.
 
 Changing the deployment model takes effect on restart. Course settings and
 exports contain no ASR configuration. Verify the provider, model, one
-outbound request and WAV integrity. Cover revision-specific authorization,
+outbound request and WAV integrity. Cover lesson access, draft preview permissions,
 provider rejection and cleanup. Exercise both written inputs,
 including cancellation, microphone ownership, editing, one submission and
 analytics failure. Compare the input and surrounding row on desktop and mobile

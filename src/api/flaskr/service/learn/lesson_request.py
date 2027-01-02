@@ -7,17 +7,15 @@ from urllib.parse import urlsplit, urlunsplit
 
 from flask import request
 from flaskr.common.client_ip import is_trusted_proxy_request
-from flaskr.service.common.models import raise_param_error
+from flaskr.service.common.models import raise_error, raise_param_error
 from flaskr.service.config import get_config
-from flaskr.service.learn.models import LearnGeneratedElement, LearnProgressRecord
-from flaskr.service.learn.utils_v2 import AskInfo, get_ask_info_v2
-from flaskr.service.order.consts import LEARN_STATUS_RESET
+from flaskr.service.learn.exceptions import PaidError
+from flaskr.service.learn.lesson_access import require_requested_lesson_access
+from flaskr.service.learn.preview_permissions import require_shifu_preview_permission
 from flaskr.service.user.api import is_allowed_oauth_origin
-from sqlalchemy import or_
 
 if TYPE_CHECKING:
     from flask import Flask
-    from flaskr.service.learn.agent.lesson_source import ResolvedLessonSource
 
 
 def request_user_bid() -> str:
@@ -107,75 +105,24 @@ def require_allowed_origin(app: Flask, *, allow_oauth_origins: bool = True) -> s
     return origin
 
 
-def load_lesson_anchor(
-    *,
-    shifu_bid: str,
-    outline_bid: str,
-    user_bid: str,
-    anchor_element_bid: str,
-    progress_statuses: tuple[int, ...] = (),
-) -> LearnGeneratedElement:
-    """Find an active, owned element or patch target in the requested lesson."""
-    progress_status = (
-        LearnProgressRecord.status.in_(progress_statuses)
-        if progress_statuses
-        else LearnProgressRecord.status != LEARN_STATUS_RESET
-    )
-    row = (
-        LearnGeneratedElement.query.join(
-            LearnProgressRecord,
-            LearnProgressRecord.progress_record_bid
-            == LearnGeneratedElement.progress_record_bid,
-        )
-        .filter(
-            LearnProgressRecord.user_bid == user_bid,
-            LearnProgressRecord.shifu_bid == shifu_bid,
-            LearnProgressRecord.outline_item_bid == outline_bid,
-            LearnProgressRecord.deleted == 0,
-            progress_status,
-            LearnGeneratedElement.shifu_bid == shifu_bid,
-            LearnGeneratedElement.outline_item_bid == outline_bid,
-            LearnGeneratedElement.user_bid == user_bid,
-            LearnGeneratedElement.event_type == "element",
-            or_(
-                LearnGeneratedElement.element_bid == anchor_element_bid,
-                LearnGeneratedElement.target_element_bid == anchor_element_bid,
-            ),
-            LearnGeneratedElement.deleted == 0,
-            LearnGeneratedElement.status == 1,
-        )
-        .order_by(
-            LearnGeneratedElement.sequence_number.desc(),
-            LearnGeneratedElement.run_event_seq.desc(),
-            LearnGeneratedElement.id.desc(),
-        )
-        .first()
-    )
-    if row is None or not str(row.progress_record_bid or "").strip():
-        raise_param_error("anchor_element_bid")
-    return row
-
-
-def lesson_ask_info(
+def require_course_access(
     app: Flask,
     *,
     shifu_bid: str,
     outline_bid: str,
-    progress_record_bid: str,
+    user_bid: str,
     preview_mode: bool,
-    source: ResolvedLessonSource | None = None,
-) -> AskInfo:
-    """Resolve Ask permissions from the attempt's retained teaching revision."""
-    source_options = (
-        {"struct": source.structure, "allow_retired_draft": source.source.preview_mode}
-        if source is not None and source.structure is not None
-        else {}
-    )
-    return get_ask_info_v2(
-        app,
-        shifu_bid,
-        outline_bid,
-        progress_record_bid,
-        source.source.preview_mode if source is not None else preview_mode,
-        **source_options,
-    )
+) -> None:
+    """Check the requested lesson before either speech service starts."""
+    if preview_mode:
+        require_shifu_preview_permission(app, user_bid, shifu_bid)
+    try:
+        require_requested_lesson_access(
+            app,
+            user_bid=user_bid,
+            shifu_bid=shifu_bid,
+            outline_bid=outline_bid,
+            preview_mode=preview_mode,
+        )
+    except PaidError:
+        raise_error("server.order.courseNotPaid")

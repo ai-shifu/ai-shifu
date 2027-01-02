@@ -530,17 +530,13 @@ function useLessonConversation({
         listenSlides?: ListenSlideData[];
         previousItem?: ChatContentItem;
       },
-    ): ChatContentItem => ({
-      ...buildChatElementContentItem(record, {
+    ): ChatContentItem =>
+      buildChatElementContentItem(record, {
         ...options,
         isAudioBackfillReadyForBlock,
         mergeListenSlides,
         resolveElementItemBid,
       }),
-      isCurrentAttempt: options?.isHistory
-        ? record.is_current_attempt === true
-        : Boolean(record.element_bid),
-    }),
     [isAudioBackfillReadyForBlock, resolveElementItemBid],
   );
 
