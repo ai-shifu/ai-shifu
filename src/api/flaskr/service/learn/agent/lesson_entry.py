@@ -25,10 +25,7 @@ from flaskr.service.learn.agent.langfuse_tracing import (
     CourseTrace,
 )
 from flaskr.service.learn.agent.legacy_protocol import unrenderable_reason
-from flaskr.service.learn.agent.lesson_source import (
-    resolve_lesson_source,
-    resolve_requested_lesson_source,
-)
+from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.agent.memory_admission import make_request_check
 from flaskr.service.learn.agent.rewind import (
     RewindUnavailableError,
@@ -41,14 +38,15 @@ from flaskr.service.learn.agent.run_agent import (
     run_agent_lesson,
 )
 from flaskr.service.learn.agent.session_store import stage_lesson_attempt_source
-from flaskr.service.learn.exceptions import PaidError
+from flaskr.service.learn.lesson_access import (
+    require_purchase,
+    require_requested_lesson_access,
+)
 from flaskr.service.learn.llmsetting import LLMSettings
 from flaskr.service.memory.api import COURSE_REFERENCE_PREFIX, SHARED_ANSWER_PREFIX
 from flaskr.service.metering.api import UsageContext
-from flaskr.service.order.consts import LEARN_STATUS_COMPLETED, ORDER_STATUS_SUCCESS
-from flaskr.service.order.models import Order
+from flaskr.service.order.consts import LEARN_STATUS_COMPLETED
 from flaskr.service.profile.api import get_global_profile_keys
-from flaskr.service.shifu.consts import UNIT_TYPE_VALUE_NORMAL
 from flaskr.service.shifu.models import (
     DraftOutlineItem,
     DraftShifu,
@@ -125,13 +123,8 @@ def _resolve(
             if current and outline and current.id == outline.id
             else None
         )
-        _require_access(
-            app,
-            user_bid=user_bid,
-            shifu=shifu,
-            outline=outline,
-            preview_mode=preview_mode,
-        )
+        if not preview_mode and shifu is not None and outline is not None:
+            require_purchase(app, user_bid=user_bid, shifu=shifu, outline=outline)
     else:
         outline, shifu = lesson_version.outline, lesson_version.course
         outline_model = type(outline)
@@ -242,69 +235,6 @@ def complete_empty_lesson(
 def _teaching_brief(shifu: object) -> str:
     """Return the course's teaching instructions for every lesson."""
     return (getattr(shifu, "llm_system_prompt", "") or "").strip()
-
-
-def _has_bought(*, user_bid: str, shifu_bid: str) -> bool:
-    """Whether this learner holds a successful order for this course."""
-    return (
-        Order.query.filter(
-            Order.user_bid == user_bid,
-            Order.shifu_bid == shifu_bid,
-            Order.status == ORDER_STATUS_SUCCESS,
-            Order.deleted == 0,
-        )
-        .order_by(Order.id.desc())
-        .first()
-        is not None
-    )
-
-
-def _require_access(
-    app: Flask,
-    *,
-    user_bid: str,
-    shifu: object | None,
-    outline: object,
-    preview_mode: bool,
-) -> None:
-    """Refuse a paid lesson the learner has not bought.
-
-    The 1.0 path gates this inside its run context, which the agent path does not build, so the
-    same rule is applied here. Without it, enabling 2.0 for a paid course would hand its
-    content to anyone signed in.
-
-    Only full lessons are gated: a trial lesson is meant to be readable before buying, which is
-    what it is for.
-    """
-    if preview_mode or shifu is None:
-        return
-    if getattr(outline, "type", None) != UNIT_TYPE_VALUE_NORMAL:
-        return
-    if (shifu.price or 0) <= 0:
-        return
-    if not _has_bought(user_bid=user_bid, shifu_bid=shifu.shifu_bid):
-        app.logger.info(
-            "refusing an unpaid agent lesson: user_bid=%s shifu_bid=%s",
-            user_bid,
-            shifu.shifu_bid,
-        )
-        raise PaidError
-
-
-def require_requested_lesson_access(
-    app: Flask, *, user_bid: str, shifu_bid: str, outline_bid: str, preview_mode: bool
-) -> None:
-    """Check the entry's purchase requirements independently of the attempt's source."""
-    requested = resolve_requested_lesson_source(
-        shifu_bid=shifu_bid, outline_bid=outline_bid, preview_mode=preview_mode
-    )
-    _require_access(
-        app,
-        user_bid=user_bid,
-        shifu=requested.course,
-        outline=requested.outline,
-        preview_mode=preview_mode,
-    )
 
 
 def _resolve_ordinary_lesson(
