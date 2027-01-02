@@ -129,13 +129,13 @@ test('denied microphone permission keeps typing available', async ({
   expect(questions).toEqual([]);
 });
 
-test('quota rejection keeps the draft and sends no question', async ({
+test('provider failure keeps the draft and sends no question', async ({
   page,
 }) => {
   const { draft, mic, stop, uploads, questions } = await openAsk(page, {
     transcribe: route =>
       route.fulfill({
-        json: { code: 4024, message: 'SYNTHETIC_UNSAFE_DETAIL' },
+        json: { code: 9999, message: 'SYNTHETIC_UNSAFE_DETAIL' },
       }),
   });
   const group = page.locator('[data-slot="input-group"]:has(textarea:enabled)');
@@ -154,7 +154,7 @@ test('quota rejection keeps the draft and sends no question', async ({
   await stop.click();
   await expect(
     page.getByText(
-      'The hourly dictation limit has been reached. Type instead or try again next hour.',
+      'Couldn’t transcribe your question. Try again or type your question.',
       { exact: true },
     ),
   ).toBeVisible();

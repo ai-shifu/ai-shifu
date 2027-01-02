@@ -485,8 +485,8 @@ python scripts/check_dev_tools.py
 
 Leave `DICTATION_MODEL_ID` empty to disable voice input. To enable it, set
 one transcription model for the site in `docker/.env` (Compose) or
-`src/api/.env` (manual installation). Dictation needs Redis and a secure
-browser context (HTTPS or localhost).
+`src/api/.env` (manual installation). The browser needs a secure context
+(HTTPS or localhost).
 
 For Alibaba Cloud, set `DASHSCOPE_API_KEY`. Dictation defaults to the Beijing
 shared endpoint and reuses [`DASHSCOPE_API_BASE`](docs/references/course-dictation.md#dashscope)
@@ -505,9 +505,7 @@ DICTATION_MODEL_ID=openai/gpt-transcribe
 
 Restart API workers or recreate Compose containers. Dictation is available
 in written follow-ups and editable lesson answers across all courses without
-republishing. Recordings go to the provider and may incur charges. The default hourly limits are 30 attempts
-per learner (`DICTATION_USER_HOURLY_LIMIT`) and 600 across the site
-(`DICTATION_SITE_HOURLY_LIMIT`).
+republishing. Recordings go to the provider and may incur charges.
 
 ## Upgrading to numbered models
 

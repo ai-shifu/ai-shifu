@@ -123,7 +123,7 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
         if model is None:
             raise_error("server.learn.dictationUnavailable")
 
-        # A failed release must stop the request before quota or provider I/O.
+        # A failed release must stop the request before provider I/O.
         try:
             db.session.remove()
         except Exception:
@@ -131,5 +131,5 @@ def register_dictation_routes(app: Flask, path_prefix: str = "/api/learn") -> No
             app.logger.warning("Could not release database session before dictation")
             raise_error("server.common.operationFailed")
         return make_common_response(
-            {"text": transcribe_recording(app, user_bid, files[0], model)}
+            {"text": transcribe_recording(app, files[0], model)}
         )

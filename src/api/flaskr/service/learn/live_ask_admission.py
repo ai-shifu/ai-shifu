@@ -14,12 +14,15 @@ import json
 import math
 import secrets
 import uuid
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from flaskr.dao import bounded_redis_client
 from flaskr.util.datetime import to_utc_iso
+from redis import ConnectionPool, Redis
+from redis.backoff import NoBackoff
+from redis.retry import Retry
 
 from .live_ask_capacity import (
     LiveAskCapacityLease,
@@ -31,10 +34,9 @@ from .live_ask_capacity import (
 )
 
 if TYPE_CHECKING:
-    from contextlib import AbstractContextManager
+    from collections.abc import Iterator
 
     from flask import Flask
-    from redis import Redis
 
 _ERROR_UNAVAILABLE = "admission_unavailable"
 
@@ -436,9 +438,24 @@ def admission_time() -> float:
         raise LiveAskCapacityUnavailableError(_ERROR_UNAVAILABLE) from exc
 
 
-def live_ask_readiness_client() -> AbstractContextManager[Redis]:
+@contextmanager
+def live_ask_readiness_client() -> Iterator[Redis]:
     """Bound optional readiness/cache I/O without mutating the shared pool."""
-    return bounded_redis_client(_require_redis())
+    source = _require_redis().connection_pool
+    pool = ConnectionPool(
+        connection_class=source.connection_class,
+        **{
+            **source.connection_kwargs,
+            "socket_connect_timeout": 1,
+            "socket_timeout": 1,
+            "retry": Retry(NoBackoff(), 0),
+            "retry_on_error": [],
+        },
+    )
+    try:
+        yield Redis(connection_pool=pool)
+    finally:
+        pool.disconnect()
 
 
 def live_ask_readiness(app: Flask, *, enabled: bool | None = None) -> dict[str, object]:

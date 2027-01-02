@@ -8,9 +8,8 @@ when follow-ups are disabled. Preview uses the normal preview permissions.
 
 A blank model leaves typing unchanged. The course response reports local
 model availability. Displaying the microphone makes no network probes.
-The upload checks access and the active input before reserving both limits
-in Redis. If Redis cannot confirm admission, typing remains available and
-no provider is called.
+The API checks lesson access and the active input before sending a recording
+to the provider.
 
 ## Selecting a provider
 
@@ -75,9 +74,10 @@ The provider's retention terms apply. Stopping inserts editable text.
 Only the ordinary submission action adds an answer or follow-up to history.
 A provider call can finish after the learner cancels the edit.
 
-Each admitted attempt counts against both limits in the current UTC hour,
-including silence or failure. The service allows 30 seconds and does not
-retry. Dictation creates no billing or provider usage records.
+The API makes one call per recording with a 30-second deadline and no retries.
+A provider rejection leaves the draft editable. Dictation creates no billing
+or provider usage records. Apply any request rate policy at the shared gateway
+or provider. The application sets no hourly transcription limits.
 
 To check a deployment, dictate a short phrase using a test learner. Verify
 the draft can be edited or cancelled without creating a lesson message.

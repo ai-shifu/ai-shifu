@@ -8,7 +8,6 @@ import socket
 import subprocess
 import sys
 import wave
-from contextlib import nullcontext
 from dataclasses import dataclass
 from io import BytesIO
 from pathlib import Path
@@ -22,7 +21,7 @@ import httpx
 import pytest
 from flaskr.api import dictation as adapters
 from flaskr.api.dictation import TranscriptionError
-from flaskr.dao import bounded_redis_client, db
+from flaskr.dao import db
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE
 from flaskr.service.config import config_overrides
@@ -43,8 +42,6 @@ from flaskr.service.shifu.models import AiCourseAuth, DraftShifu, PublishedShifu
 from flaskr.service.shifu.shifu_publish_funcs import publish_shifu_draft
 from flaskr.service.user.repository import create_user_entity
 from flaskr.service.user.utils import generate_token
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from werkzeug.serving import make_server
@@ -82,7 +79,6 @@ class Lesson:
     progress: str
     anchor: str
     provider: Mock
-    redis: Mock
     preview: bool
 
     def upload(
@@ -167,10 +163,6 @@ def lesson(
 
     send = Mock(return_value="  Editable text.  ")
     monkeypatch.setitem(app.extensions, "dictation_model", send)
-    redis = Mock()
-    redis.eval.return_value = 1
-    monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)
-    monkeypatch.setattr(dictation, "bounded_redis_client", nullcontext)
     # A late return must not record usage after the response has been sent.
     workers = []
 
@@ -190,7 +182,6 @@ def lesson(
         progress,
         anchor,
         send,
-        redis,
         preview,
     )
     for worker in workers:
@@ -263,7 +254,7 @@ def test_dictation_releases_request_connection_before_provider_dispatch(
     assert returned == borrowed
 
 
-def test_failed_session_release_stops_dictation_before_quota_and_dispatch(
+def test_failed_session_release_stops_dictation_before_dispatch(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A failed database release must not start a paid call or poison the next upload."""
@@ -279,67 +270,11 @@ def test_failed_session_release_stops_dictation_before_quota_and_dispatch(
     with monkeypatch.context() as patch:
         patch.setattr(dictation_routes, "get_dictation_model", fail_on_release)
         response = lesson.upload()
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
     assert response.get_json()["code"] == ERROR_CODE["server.common.unknownError"]
 
     assert lesson.upload().get_json()["data"] == {"text": "Editable text."}
-    lesson.redis.eval.assert_called_once()
     lesson.provider.assert_called_once()
-
-
-def test_stalled_redis_keeps_lesson_history_available_and_blocks_upload(
-    lesson: Lesson, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from redis import Redis
-
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        listener.listen()
-        listener.settimeout(4)
-        client = Redis(
-            host="127.0.0.1",
-            port=listener.getsockname()[1],
-            socket_timeout=3,
-            lib_name=None,
-            lib_version=None,
-        )
-        monkeypatch.setattr(dictation, "get_redis_client", lambda: client)
-        monkeypatch.setattr(dictation, "bounded_redis_client", bounded_redis_client)
-        # Use the real Redis pool in this test. The peer accepts the request
-        # and holds each unanswered connection until the caller closes it.
-        frames = []
-
-        def stall() -> None:
-            connection, _ = listener.accept()
-            with connection:
-                connection.settimeout(4)
-                data = b""
-                while chunk := connection.recv(8192):
-                    data += chunk
-                frames.append(data)
-
-        worker = Thread(target=stall, daemon=True)
-        worker.start()
-        start = monotonic()
-        record = (
-            lesson.app.test_client()
-            .get(
-                f"/api/learn/shifu/{lesson.course}/records/{lesson.outline}?preview_mode=true",
-                base_url=ORIGIN,
-                headers={"Token": lesson.token},
-            )
-            .get_json()["data"]
-        )
-        elapsed = monotonic() - start
-        assert record["elements"]
-        assert not frames
-        assert elapsed < 2.5
-        assert lesson.upload().get_json()["code"] != 0
-        worker.join(5)
-        assert len(frames) == 1
-        assert sum(frame.count(b"EVAL") for frame in frames) == 1
-        lesson.provider.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -373,11 +308,10 @@ def test_site_model_returns_only_text_without_recording_usage(
     assert request.headers["authorization"] == "Bearer test-groq-key"
     assert PCM in request.content
     lesson.provider.assert_not_called()
-    lesson.redis.eval.assert_called_once()
 
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
-def test_site_model_adds_no_queries_or_redis_probes_to_reads(
+def test_site_model_adds_no_queries_to_reads(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     records = f"/records/{lesson.outline}"
@@ -413,13 +347,12 @@ def test_site_model_adds_no_queries_or_redis_probes_to_reads(
     assert history["elements"]
     assert active["elements"] == history["elements"]
     assert active["elements"][0]["is_current_attempt"] is True
-    lesson.redis.ping.assert_not_called()
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
-def test_preview_uses_site_readiness_without_probing_redis(lesson: Lesson) -> None:
-    lesson.redis.ping.side_effect = RedisConnectionError()
+def test_preview_uses_site_readiness_without_calling_the_provider(
+    lesson: Lesson,
+) -> None:
     url = f"/api/learn/shifu/{lesson.course}"
     for suffix in ("", f"/records/{lesson.outline}"):
         data = (
@@ -435,7 +368,6 @@ def test_preview_uses_site_readiness_without_probing_redis(lesson: Lesson) -> No
             assert data["elements"][0]["is_current_attempt"] is True
         else:
             assert data["dictation_enabled"] is True
-    lesson.redis.ping.assert_not_called()
     lesson.provider.assert_not_called()
 
 
@@ -448,7 +380,6 @@ def test_both_inputs_use_one_site_model_with_independent_permissions(
     response = lesson.upload(input_kind="follow_up")
     assert response.get_json()["code"] != 0
     lesson.provider.assert_not_called()
-    lesson.redis.eval.assert_not_called()
 
     answer = lesson.upload()
     assert answer.get_json().get("data") == {"text": "Editable text."}
@@ -499,7 +430,7 @@ def test_republication_keeps_the_model_and_original_input_permissions(
 
 @pytest.mark.parametrize("lesson", [False], indirect=True)
 @pytest.mark.parametrize("model_id", ["unregistered/model", "", "  "])
-def test_invalid_or_missing_site_model_rejects_before_quota(
+def test_invalid_or_missing_site_model_rejects_before_dispatch(
     lesson: Lesson, monkeypatch: pytest.MonkeyPatch, model_id: str
 ) -> None:
     monkeypatch.setitem(lesson.app.config, "DICTATION_MODEL_ID", model_id)
@@ -507,7 +438,6 @@ def test_invalid_or_missing_site_model_rejects_before_quota(
     assert _read_publication(lesson)["dictation_enabled"] is False
     rejected = lesson.upload().get_json()
     assert rejected["code"] == ERROR_CODE["server.learn.dictationUnavailable"]
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
@@ -526,7 +456,6 @@ def test_site_suspension_only_changes_the_next_request(
         == ERROR_CODE["server.learn.dictationUnavailable"]
     )
     lesson.provider.assert_called_once()
-    lesson.redis.eval.assert_called_once()
 
 
 @pytest.mark.parametrize(
@@ -540,11 +469,8 @@ def test_site_suspension_only_changes_the_next_request(
         {"file": None},
     ],
 )
-def test_rejected_inputs_do_not_reserve_or_dispatch(
-    lesson: Lesson, fields: dict
-) -> None:
+def test_rejected_inputs_do_not_dispatch(lesson: Lesson, fields: dict) -> None:
     assert lesson.upload(**fields).get_json()["code"] != 0
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
@@ -562,7 +488,6 @@ def test_site_wide_dictation_never_borrows_another_learners_input(
         ).one()
         course.ask_enabled_status = ASK_MODE_ENABLE
     assert lesson.upload(token=token, input_kind=kind).get_json()["code"] != 0
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
     assert lesson.upload(input_kind=kind).get_json()["code"] == 0
 
@@ -583,7 +508,6 @@ def test_answer_requires_an_editable_non_system_input(
         row = LearnGeneratedElement.query.filter_by(element_bid=lesson.anchor).one()
         row.content_text = control
     assert lesson.upload().get_json()["code"] != 0
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
@@ -630,7 +554,6 @@ def test_dictation_matches_ordinary_lesson_access(
         assert response.get("data") == {"text": "Editable text."}
     else:
         assert response["code"] == ERROR_CODE["server.order.courseNotPaid"]
-        lesson.redis.eval.assert_not_called()
         lesson.provider.assert_not_called()
 
 
@@ -699,7 +622,6 @@ def test_a_stale_or_unauthorized_control_cannot_dispatch(
                 LEARN_STATUS_RESET if case == "reset" else LEARN_STATUS_COMPLETED
             )
     assert lesson.upload().get_json()["code"] != 0
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
@@ -712,43 +634,31 @@ def test_pcm_must_fit_the_completed_recording_contract(
     lesson: Lesson, pcm: bytes
 ) -> None:
     assert lesson.upload(pcm).get_json()["code"] != 0
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
-@pytest.mark.parametrize("error", [None, RedisConnectionError, RedisTimeoutError])
-def test_redis_outage_or_uncertain_admission_never_replays(
-    lesson: Lesson,
-    error: type[Exception] | None,
-) -> None:
-    if error is None:
-        lesson.redis.eval.return_value = 0
-    else:
-        lesson.redis.eval.side_effect = error("synthetic")
-    key = (
-        "server.learn.dictationRateLimited"
-        if error is None
-        else "server.common.unknownError"
-    )
-    assert lesson.upload().get_json()["code"] == ERROR_CODE[key]
-    lesson.redis.eval.assert_called_once()
-    lesson.provider.assert_not_called()
+def test_provider_throttling_only_fails_the_current_recording(lesson: Lesson) -> None:
+    lesson.provider.side_effect = [TranscriptionError("rate_limited"), "Next draft"]
+    first = lesson.upload().get_json()
+    assert first["code"] == ERROR_CODE["server.common.unknownError"]
+    lesson.provider.assert_called_once()
+    assert lesson.upload().get_json()["data"] == {"text": "Next draft"}
+    assert lesson.provider.call_count == 2
 
 
 @pytest.mark.parametrize(
     ("result", "data"),
     [
         ("   ", {"text": ""}),
-        (TranscriptionError("rate_limited"), 4024),
         (TranscriptionError("timeout"), ERROR_CODE["server.common.unknownError"]),
         (
             ValueError(f"raw provider response {PRIVATE_TRANSCRIPT}"),
             ERROR_CODE["server.common.unknownError"],
         ),
     ],
-    ids=["no-speech", "provider-rate-limit", "timeout", "unexpected-error"],
+    ids=["no-speech", "timeout", "unexpected-error"],
 )
-def test_provider_terminal_outcomes_use_one_admission_and_one_invocation(
+def test_provider_terminal_outcomes_use_one_invocation(
     lesson: Lesson,
     result: str | Exception,
     data: dict | int,
@@ -761,8 +671,6 @@ def test_provider_terminal_outcomes_use_one_admission_and_one_invocation(
     response = lesson.upload()
     assert response.headers["Cache-Control"] == "no-store"
     assert response.get_json()["code" if isinstance(data, int) else "data"] == data
-    lesson.redis.eval.assert_called_once()
-    assert len(lesson.redis.method_calls) == 1
     lesson.provider.assert_called_once()
     assert PRIVATE_TRANSCRIPT not in "".join(capfd.readouterr())
 
@@ -791,14 +699,13 @@ def test_service_deadline_discards_a_late_provider_result(
         assert monotonic() - start < 2
         assert response.get_json()["code"] == ERROR_CODE["server.common.unknownError"]
         assert "late transcript" not in response.get_data(as_text=True)
-        # The first provider is still running. Do not queue audio or take quota.
+        # The first provider is still running. Do not queue audio.
         assert lesson.upload().get_json()["code"] != 0
     finally:
         release.set()
         assert finished.wait(2)
     assert capacity.acquire(timeout=2)
     capacity.release()
-    lesson.redis.eval.assert_called_once()
     lesson.provider.assert_called_once()
 
 
@@ -819,7 +726,6 @@ def test_worker_start_after_deadline_never_calls_the_provider(
     )
     (worker,) = targets
     worker()
-    lesson.redis.eval.assert_called_once()
     lesson.provider.assert_not_called()
 
 
@@ -848,7 +754,6 @@ def test_oversized_recording_is_rejected_by_the_api_before_multipart_parsing(
     assert response.get_json()["code"] == 413
     assert response.headers["Cache-Control"] == "no-store"
     assert not multipart_streams
-    lesson.redis.eval.assert_not_called()
     lesson.provider.assert_not_called()
 
 
@@ -902,11 +807,9 @@ def test_cookie_upload_through_the_standard_api_proxy(
     assert response.headers["Cache-Control"] == "no-store"
     if allowed:
         assert response.get_json().get("data") == {"text": "Editable text."}
-        lesson.redis.eval.assert_called_once()
         lesson.provider.assert_called_once()
     else:
         assert response.get_json()["code"] == ERROR_CODE["server.common.paramsError"]
-        lesson.redis.eval.assert_not_called()
         lesson.provider.assert_not_called()
 
 
@@ -1074,7 +977,6 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             assert response.json()["code"] == 413
             assert response.headers["Cache-Control"] == "no-store"
             assert lesson.provider.call_count == 2
-            assert lesson.redis.eval.call_count == 2
 
             def assert_spools_clean(count: int) -> None:
                 assert len(multipart_streams) == count
@@ -1123,7 +1025,7 @@ def test_authenticated_multipart_and_disconnect_through_nginx(
             abort_upload(after_dispatch=True)
             release.set()
             assert completed.wait(5)
-            assert lesson.provider.call_count == lesson.redis.eval.call_count == 3
+            assert lesson.provider.call_count == 3
             assert_spools_clean(3)
 
         output = "".join(capfd.readouterr()) + run_docker("logs", gateway_name)

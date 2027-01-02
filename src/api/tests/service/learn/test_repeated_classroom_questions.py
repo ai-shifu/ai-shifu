@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from contextlib import nullcontext
 from io import BytesIO
 from typing import TYPE_CHECKING
 from unittest.mock import Mock
@@ -13,7 +12,6 @@ from flaskr.api import langfuse_markdownflow
 from flaskr.api.langfuse import MockClient
 from flaskr.dao.uow import unit_of_work
 from flaskr.service.common.models import ERROR_CODE
-from flaskr.service.learn import dictation
 from flaskr.service.learn.agent import lesson_entry
 from flaskr.service.learn.agent.models import LearnAgentSession
 from flaskr.service.learn.agent.rewind import read_turn_record
@@ -64,7 +62,7 @@ class _DictationClassroom(_Classroom):
 
 def _dictation_lesson(
     app: Flask, monkeypatch: pytest.MonkeyPatch, prompts: tuple[str, ...]
-) -> tuple[SimpleNamespace, Mock, Mock]:
+) -> tuple[SimpleNamespace, Mock]:
     course = published_course._seed_course(app, publish=False)
     with app.app_context(), unit_of_work():
         create_user_entity(
@@ -76,10 +74,6 @@ def _dictation_lesson(
     monkeypatch.setattr(langfuse_markdownflow, "get_langfuse_client", MockClient)
     send = Mock()
     monkeypatch.setitem(app.extensions, "dictation_model", send)
-    redis = Mock()
-    redis.eval.return_value = 1
-    monkeypatch.setattr(dictation, "get_redis_client", lambda: redis)
-    monkeypatch.setattr(dictation, "bounded_redis_client", nullcontext)
 
     async def model(
         messages: list[ModelMessage], _info: AgentInfo
@@ -117,7 +111,7 @@ def _dictation_lesson(
 
     gateway = Gateway(stream_function=model)
     monkeypatch.setattr(lesson_entry, "GatewayModel", lambda *_args, **_kwargs: gateway)
-    return course, send, redis
+    return course, send
 
 
 @pytest.mark.usefixtures("runtime_dependencies")
@@ -133,7 +127,7 @@ def test_dictate_remaining_questions_after_targeted_answer(
     typed_first: bool,
 ) -> None:
     """A normal PUT retires only its target, even after reloading identical prompts."""
-    course, send, redis = _dictation_lesson(app, monkeypatch, ("Same?",) * len(order))
+    course, send = _dictation_lesson(app, monkeypatch, ("Same?",) * len(order))
     monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
     learner = _DictationClassroom(app, course, course.user_bid)
     learner.run()
@@ -162,7 +156,7 @@ def test_dictate_remaining_questions_after_targeted_answer(
         expected[target] = answer
         assert learner.answers() == expected
         assert learner.upload(target)["code"] != 0
-        assert redis.eval.call_count == send.call_count == uploads
+        assert send.call_count == uploads
 
 
 @pytest.mark.usefixtures("runtime_dependencies")
@@ -170,14 +164,13 @@ def test_pending_native_answer_dictation_rejects_an_incompatible_session(
     app: Flask, monkeypatch: pytest.MonkeyPatch, mock_redis_client: object
 ) -> None:
     """A still-open native question must not transcribe against an unusable session."""
-    course, send, redis = _dictation_lesson(app, monkeypatch, ("Same?",))
+    course, send = _dictation_lesson(app, monkeypatch, ("Same?",))
     monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
     learner = _DictationClassroom(app, course, course.user_bid)
     learner.run()
     pending = next(iter(learner.answers()))
     send.return_value = "Draft"
     assert learner.upload(pending)["data"] == {"text": "Draft"}
-    redis.eval.assert_called_once()
     send.assert_called_once()
 
     with app.app_context(), unit_of_work():
@@ -186,7 +179,6 @@ def test_pending_native_answer_dictation_rejects_an_incompatible_session(
 
     rejected = learner.upload(pending)
     assert rejected["code"] == ERROR_CODE["server.common.paramsError"]
-    redis.eval.assert_called_once()
     send.assert_called_once()
 
 
@@ -195,7 +187,7 @@ def test_remaining_dictation_target_expires_when_the_session_restarts(
     app: Flask, monkeypatch: pytest.MonkeyPatch, mock_redis_client: object
 ) -> None:
     """A restarted lesson may reuse both tool IDs on the same progress record."""
-    course, send, redis = _dictation_lesson(app, monkeypatch, ("Same?", "Same?"))
+    course, send = _dictation_lesson(app, monkeypatch, ("Same?", "Same?"))
     monkeypatch.setattr(host_run, "cache_provider", mock_redis_client)
     learner = _DictationClassroom(app, course, course.user_bid)
     learner.run()
@@ -210,7 +202,6 @@ def test_remaining_dictation_target_expires_when_the_session_restarts(
     assert learner.upload(first)["code"] != 0
     learner.run()
     assert learner.upload(first)["code"] != 0
-    redis.eval.assert_not_called()
     send.assert_not_called()
     current = list(learner.answers())[-2]
     assert current != first
@@ -225,7 +216,7 @@ def test_remaining_dictation_target_expires_when_the_session_restarts(
 def test_multiple_deferred_questions_keep_controls_and_individual_answers(
     app: Flask, monkeypatch: pytest.MonkeyPatch, prompts: tuple[str, str]
 ) -> None:
-    course, send, redis = _dictation_lesson(app, monkeypatch, prompts)
+    course, send = _dictation_lesson(app, monkeypatch, prompts)
     upload = _DictationClassroom(app, course, course.user_bid).upload
     send.side_effect = [
         "Answer A",
@@ -303,7 +294,6 @@ def test_multiple_deferred_questions_keep_controls_and_individual_answers(
     assert reloaded[1].is_current_attempt is True
 
     assert upload(reloaded[0].element_bid)["code"] != 0
-    redis.eval.assert_called_once()
     send.assert_called_once()
     transcription = upload(reloaded[1].element_bid)
     assert transcription.get("data") == {"text": "Answer B"}, transcription

@@ -3960,7 +3960,6 @@ export type I18nKey =
   | 'server.learn.debugServiceUnavailable'
   | 'server.learn.debugSessionExpired'
   | 'server.learn.defaultLearnerName'
-  | 'server.learn.dictationRateLimited'
   | 'server.learn.dictationUnavailable'
   | 'server.learn.freeTextPlaceholder'
   | 'server.learn.generatedBlockNotFound'

@@ -211,7 +211,7 @@ it('tracks one failure when permission is denied and leaves the draft unchanged'
   ]);
 });
 
-it.each([4026, 4024, 1000])(
+it.each([4026, 9999])(
   'reports a single failed transcription and only hides dictation for configuration errors (%i)',
   async code => {
     const onUnavailable = jest.fn();

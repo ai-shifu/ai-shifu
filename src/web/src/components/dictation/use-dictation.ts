@@ -18,7 +18,6 @@ type Attempt = {
   finish: () => void;
 };
 
-const DICTATION_RATE_LIMITED = 4024;
 const DICTATION_UNAVAILABLE = 4026;
 const MAX_CAPTURE_SECONDS = 120;
 const PCM_BYTES_PER_SECOND = 16000 * 2;
@@ -196,8 +195,6 @@ export function useDictation({
         if (code === DICTATION_UNAVAILABLE) {
           onUnavailable?.();
           title = t('server.learn.dictationUnavailable');
-        } else if (code === DICTATION_RATE_LIMITED) {
-          title = t('server.learn.dictationRateLimited');
         } else if (
           error instanceof DOMException &&
           error.name === 'NotAllowedError'
