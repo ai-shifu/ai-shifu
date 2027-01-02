@@ -121,6 +121,91 @@ class ExpectedStep(FixtureModel):
         return self
 
 
+class DynamicAnswer(FixtureModel):
+    """Choose zero-based positions from the control shown in this run."""
+
+    option_count: int = Field(ge=0)
+    select: list[int] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_positions(self) -> DynamicAnswer:
+        """Reject invalid positions before starting any provider calls."""
+        if len(set(self.select)) != len(self.select) or any(
+            index < 0 or index >= self.option_count for index in self.select
+        ):
+            msg = (
+                "dynamic selections must be distinct positions within the option count"
+            )
+            raise ValueError(msg)
+        return self
+
+    def resolve(
+        self, step: Step, result: dict, session: Session, restored: Session
+    ) -> Step | None:
+        """Bind one submission to rendered choices, never to the examples in replay."""
+        question = result["question"] or {}
+        options = question.get("options", [])
+        key = question.get("storage_key")
+        distinct = all(
+            len({pair[i].strip().casefold() for pair in options if pair[i].strip()})
+            == len(options)
+            for i in (0, 1)
+        )
+        stable = (
+            len(session.pending) == 1
+            and session.pending == restored.pending
+            and session.all_memory() == restored.all_memory()
+        )
+        fresh = bool(
+            key
+            and key.strip()
+            and key == question.get("question")
+            and key == question.get("variable")
+            and key not in result["memory"]
+        )
+        checks = result.setdefault("dynamic_checks", {})
+        checks.update(
+            {
+                "option_count": (self.option_count, len(options)),
+                "distinct_options": (True, distinct),
+                "reload": (True, stable),
+                "new_key": (True, fresh),
+            }
+        )
+        if not (stable and distinct and len(options) == self.option_count):
+            return None
+        answer = step.model_copy(
+            update={"values": [options[i][1] for i in self.select]}
+        )
+        usable = can_submit_live_answer(answer, result, restored)
+        checks["can_submit"] = (True, usable)
+        return answer if usable else None
+
+    def expectation(
+        self, step: Step, expected: ExpectedStep, previous: dict
+    ) -> tuple[ExpectedStep, dict]:
+        """Check the submitted values in memory and the visible choices in feedback."""
+        question = previous["question"]
+        shown = [question["options"][i][0] for i in self.select]
+        if step.text:
+            shown.append(step.text)
+        submission = {"shown": shown, "values": step.values, "text": step.text}
+        # Derive the expected stored value independently of the engine. Never replace
+        # an earlier expectation if the model accidentally reused that answer's key.
+        memory = dict(previous["memory"])
+        value = ", ".join(step.values)
+        if step.text:
+            value += ("; " if value else "") + step.text
+        if key := question["storage_key"]:
+            memory.setdefault(key, value)
+        updates = {"memory": memory}
+        if expected.prose_meaning:
+            updates["prose_meaning"] = (
+                f"{expected.prose_meaning}\nLearner submission: {json.dumps(shown, ensure_ascii=False)}"
+            )
+        return expected.model_copy(update=updates), submission
+
+
 class Step(FixtureModel):
     """A sanitized learner action and its live and optional replay expectations."""
 
@@ -128,12 +213,27 @@ class Step(FixtureModel):
     values: list[str] = Field(default_factory=list)
     text: str | None = None
     reload: bool = False
+    dynamic_answer: DynamicAnswer | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     expected: ExpectedStep
     replay_expected: ExpectedStep | None = None
 
     @model_validator(mode="after")
     def validate_input(self) -> Step:
         """Reject action inputs that the course engine would ignore."""
+        if self.dynamic_answer is not None:
+            if self.action != "answer" or not self.reload or self.values:
+                msg = "dynamic answers require a reload and cannot use fixed values"
+                raise ValueError(msg)
+            if self.expected.memory is not None or (
+                self.replay_expected and self.replay_expected.memory is not None
+            ):
+                msg = "dynamic answers derive memory from the actual submission"
+                raise ValueError(msg)
+            if not self.dynamic_answer.select and not (self.text or "").strip():
+                msg = "a dynamic answer requires a selection or text"
+                raise ValueError(msg)
         if self.action != "answer" and self.values:
             msg = "only an answer may submit option values"
             raise ValueError(msg)
@@ -187,6 +287,10 @@ class Case(FixtureModel):
         ):
             msg = "the first action must be the only start"
             raise ValueError(msg)
+        for previous, step in zip(self.steps, self.steps[1:], strict=False):
+            if step.dynamic_answer and previous.expected.question is None:
+                msg = "a dynamic answer must follow an expected question"
+                raise ValueError(msg)
         return self
 
 
@@ -434,6 +538,8 @@ def question_details(
             [option["display"], option["value"]] for option in parsed.get("buttons", [])
         ],
         "variable": parsed.get("variable"),
+        "storage_key": request.spec.variable,
+        "generated_control": request.spec.generated_control,
         "placeholder": parsed.get("question"),
         "controls": controls,
         "asked_before": request.asked_before,
@@ -446,6 +552,8 @@ def step_criteria(
     *,
     replay: bool,
     call_failed: bool = False,
+    dynamic_question: bool = False,
+    dynamic_submission: bool = False,
 ) -> dict[str, str]:
     """Record every configured check, including checks that could not run."""
     actual = result or {}
@@ -502,6 +610,24 @@ def step_criteria(
     record("narrated_controls", actual.get("narrated_controls") == narrated)
     if not replay:
         record("continuation_limit", actual.get("continuation_limit_reached") is False)
+    dynamic = actual.get("dynamic_checks", {})
+    if dynamic_question:
+        for name in (
+            "option_count",
+            "distinct_options",
+            "new_key",
+            "reload",
+            "can_submit",
+        ):
+            check = dynamic.get(name)
+            record(f"dynamic.{name}", check[0] == check[1] if check else None)
+    if dynamic_submission:
+        saved = dynamic.get("saved")
+        record(
+            "dynamic.saved",
+            saved[0] == saved[1] if saved else None,
+            requires_model_response=False,
+        )
     for criterion in PROSE_JUDGMENTS:
         if getattr(expected, criterion) is not None:
             criteria[criterion] = "not_evaluated"
@@ -520,6 +646,23 @@ def failed_criteria(
         elif expected.outcome != "interaction":
             failures[position] = "unexpected_question"
     return failures
+
+
+def shows_control_tag(visible: str, authored: str) -> bool:
+    """Report whether a copied `<control>` tag reached the learner.
+
+    The script hands controls over as `<control>` tags. Recognized as the engine's stream
+    filter does: a tag opening a line counts, while one named mid-sentence, shown inside a
+    fence, or written by the author as a literal example is ordinary content.
+    """
+    from markdownflow.engine.interaction_markup import (
+        authored_interaction_markup,
+        contains_interaction_markup,
+    )
+
+    return "<control>" in visible and contains_interaction_markup(
+        visible, authored_interaction_markup(authored)
+    )
 
 
 async def run_step(
@@ -593,6 +736,8 @@ async def run_step(
         )
         prose.append(visible)
         narrated_controls.extend(syntax.spans)
+        if shows_control_tag(visible, session.script.all_text()):
+            narrated_controls.append("<control>")
         turn_outcomes.append(outcome)
         if (
             not live
@@ -779,7 +924,12 @@ async def evaluate_case(
     renderer = renderer_for(case.locale)
     engine = course_engine(observed, renderer, temperature, live=not offline)
     session = await engine.new_session(
-        ScriptBundle(script=case.teaching_prompt, constraints=case.course_prompt),
+        ScriptBundle(
+            script=case.teaching_prompt,
+            constraints=case.course_prompt,
+            # As the course runtime starts a lesson. Replays were recorded on the notation.
+            parsed_controls=not offline,
+        ),
         memory=case.memory,
     )
     steps = []
@@ -790,10 +940,14 @@ async def evaluate_case(
         (step.replay_expected or step.expected) if offline else step.expected
         for step in case.steps
     ]
-    for index, (step, expected) in enumerate(
-        zip(case.steps, expectations, strict=True), start=1
-    ):
-        if step.reload:
+    step = case.steps[0]
+    for index, configured in enumerate(expectations, start=1):
+        expected = configured
+        if step.dynamic_answer:
+            expected, submission = step.dynamic_answer.expectation(
+                step, configured, steps[-1]
+            )
+        elif step.reload:
             session = Session.loads(session.dumps())
         if not offline and index > 1:
             # The teaching host constructs the admission checker per advancement.
@@ -810,9 +964,28 @@ async def evaluate_case(
         result["retries"] = observed.retries - prior_retries
         if observed.model_calls is not None:
             result["model_calls"] = observed.model_calls[prior_requests:]
+        if step.dynamic_answer:
+            result["submission"] = submission
+            result["dynamic_checks"] = {
+                "saved": (expected.memory, Session.loads(session.dumps()).all_memory())
+            }
+        next_step = case.steps[index] if index < len(case.steps) else None
+        if next_step and next_step.dynamic_answer and not observed.failures:
+            restored = Session.loads(session.dumps())
+            next_step = next_step.dynamic_answer.resolve(
+                next_step, result, session, restored
+            )
+            session = restored
         criteria = step_criteria(
-            expected, result, replay=offline, call_failed=bool(observed.failures)
+            expected,
+            result,
+            replay=offline,
+            call_failed=bool(observed.failures),
+            dynamic_submission=step.dynamic_answer is not None,
+            dynamic_question=index < len(case.steps)
+            and case.steps[index].dynamic_answer is not None,
         )
+
         result["criteria"] = criteria
         judge_call_failures = []
         for criterion, (judgment_key, _) in PROSE_JUDGMENTS.items():
@@ -849,14 +1022,13 @@ async def evaluate_case(
         judge_failed |= bool(judge_call_failures)
         steps.append(result)
         failures.extend(f"step_{index}.{name}" for name in result["failures"])
-        if observed.failures:
+        if observed.failures or next_step is None:
             break
         if result["failures"] and (
-            offline
-            or index == len(case.steps)
-            or not can_submit_live_answer(case.steps[index], result, session)
+            offline or not can_submit_live_answer(next_step, result, session)
         ):
             break
+        step = next_step
     case_criteria = {}
     if replay is not None:
         if failures or observed.failures:
@@ -902,7 +1074,17 @@ async def evaluate_case(
         "criteria": case_criteria,
         "steps": steps,
         "unreached_steps": [
-            {"stage": index, "criteria": step_criteria(expected, None, replay=offline)}
+            {
+                "stage": index,
+                "criteria": step_criteria(
+                    expected,
+                    None,
+                    replay=offline,
+                    dynamic_submission=case.steps[index - 1].dynamic_answer is not None,
+                    dynamic_question=index < len(case.steps)
+                    and case.steps[index].dynamic_answer is not None,
+                ),
+            }
             for index, expected in enumerate(expectations[len(steps) :], len(steps) + 1)
         ],
         "failures": failures,
@@ -1012,7 +1194,12 @@ def select_cases(
     selected = [
         case
         for case in catalog
-        if (suite == "all" or case.smoke) and (not ids or case.id in ids)
+        if (
+            suite == "all"
+            or (suite == "smoke" and case.smoke)
+            or (suite == "dynamic" and any(step.dynamic_answer for step in case.steps))
+        )
+        and (not ids or case.id in ids)
     ]
     skipped = [case.id for case in selected if live and case.replay_only]
     cases = [case for case in selected if case.id not in skipped]
@@ -1111,7 +1298,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--cases", type=Path, default=CASES_PATH, help="fixture catalog"
     )
-    parser.add_argument("--suite", choices=("all", "smoke"), default="all")
+    parser.add_argument("--suite", choices=("all", "smoke", "dynamic"), default="all")
     parser.add_argument("--case", action="append", default=[], help="select a case ID")
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument(

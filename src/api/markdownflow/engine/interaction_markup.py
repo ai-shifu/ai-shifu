@@ -14,9 +14,15 @@ _BLOCK_TAG = re.compile(
 # Longer than any block tag name, including the DSML parameter closer.
 _TAG_PREFIX_LIMIT = 32
 _FENCE = re.compile(r"[ ]{0,3}(`{3,}|~{3,})(.*)$")
+# The script reaches the model with each authored control as `<control>{...}</control>` (see
+# `render_controls_as_arguments`). Copied into content at a line start, it is the same mistake
+# as a written `<interact>` tag: 5 of 90 live DeepSeek V4.1 Flash runs did it (2026-12-04).
+_CONTROL = re.compile(r"[ ]{0,3}<control>")
+
 INTERACTION_MARKUP_RETRY = (
-    "You wrote an <interact ...> tag as text instead of calling a tool. "
-    "No question was created and no learner answer was received. "
+    "You wrote a <control> or <interact ...> tag as text instead of calling a tool. "
+    "No question was created and no learner answer was received. The learner was not "
+    "shown the tag, nor anything you wrote after a <control> tag. "
     "Call the actual `interact` tool for that unanswered question now. "
     "Do not repeat the tag, assume an answer, advance or call `finish`."
 )
@@ -45,7 +51,7 @@ def authored_interaction_markup(script: str) -> frozenset[str]:
     A multiline example keeps its following lines up to a blank line, so the
     complete authored example is exempt but a different generated body is not.
     """
-    if "<interact" not in script:
+    if "<interact" not in script and "<control>" not in script:
         return frozenset()
     literals: set[str] = set()
     in_example = False
@@ -80,6 +86,7 @@ class InteractionMarkupFilter:
         self._in_parameter = False
         self._pending_tag = ""
         self._after_literal = False
+        self._control_cut = False
 
     def feed(self, text: str) -> str:
         """Return display text while retaining a potentially invalid tag line."""
@@ -104,11 +111,12 @@ class InteractionMarkupFilter:
         self._in_parameter = False
         self._pending_tag = ""
         self._after_literal = False
+        self._control_cut = False
         return result
 
     def _could_be_control_line(self) -> bool:
         stripped = self._line.lstrip(" ")
-        if self._parameter_block:
+        if self._parameter_block or self._control_cut:
             return True
         if len(self._line) - len(stripped) > 3:
             return False
@@ -119,6 +127,8 @@ class InteractionMarkupFilter:
         if not stripped:
             return True
         if "<interact".startswith(stripped):
+            return True
+        if "<control>".startswith(stripped) or stripped.startswith("<control>"):
             return True
         if stripped.startswith("<interact"):
             return _OPEN.match(self._line) is not None
@@ -159,6 +169,18 @@ class InteractionMarkupFilter:
         text, sent = self._line, self._sent
         self._line = ""
         self._sent = 0
+        if self._control_cut:
+            return ""
+        if (
+            self._fence is None
+            and text.strip() not in self.literals
+            and _CONTROL.match(text)
+        ):
+            # The model stopped being a narrator here: whatever follows in this response was
+            # written past a control the learner never saw, so none of it is delivered.
+            self.invalid = True
+            self._control_cut = True
+            return ""
         after_close = False
         while self._fence is None:
             if self._parameter_block:

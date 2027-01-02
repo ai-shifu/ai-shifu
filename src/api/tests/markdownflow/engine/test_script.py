@@ -8,7 +8,8 @@ from markdownflow.engine import (
     render_first_prompt,
     substitute_variables,
 )
-from markdownflow.engine.script import substitution_names
+from markdownflow.engine.script import parsed_script, substitution_names
+from markdownflow.syntax.parser.output import is_preserved_content_block
 
 
 def test_detects_each_syntax_marker() -> None:
@@ -31,6 +32,31 @@ def test_plain_prose_has_no_syntax_markers() -> None:
 
 def test_markers_inside_code_fences_are_ignored() -> None:
     assert not detect_syntax("```\n---\n?[x|y]\n{{v}}\n```\nprose")
+
+
+@pytest.mark.parametrize(
+    "example",
+    [
+        "!====\nUse ?[A | B] for a choice.\n!====",
+        "===Ask {{a===b}} ?[A | B]===",
+        "!===\n{{\n!===\n}}\nUse ?[A | B] for a choice.\n!===",
+    ],
+)
+def test_preserved_examples_keep_the_whole_lesson_on_notation(example: str) -> None:
+    assert is_preserved_content_block(example)
+    source = "Start.\n?[Next]\n" + example
+    bundle = ScriptBundle(script=source, parsed_controls=True)
+
+    assert parsed_script(bundle) is None
+    assert f"<script>\n{source}\n</script>" in render_first_prompt(bundle, {})
+
+
+def test_fence_inside_a_variable_does_not_hide_a_live_control() -> None:
+    source = "{{\n!===\n}}\nPick.\n?[A | B]"
+    rendered = parsed_script(ScriptBundle(script=source, parsed_controls=True))
+
+    assert rendered is not None
+    assert rendered.startswith("{{\n!===\n}}\nPick.\n<control>")
 
 
 def test_substitute_replaces_known_and_keeps_unknown_and_preserved() -> None:

@@ -3806,5 +3806,602 @@
         ]
       }
     ]
+  },
+  {
+    "id": "dynamic-single",
+    "source": "synthetic",
+    "tags": [
+      "dynamic",
+      "single",
+      "natural-only",
+      "reload"
+    ],
+    "teaching_prompt": "这周读书会要围绕“怎样让阅读成为日常习惯”展开。请现场设计一道单选题，问学员最想讨论哪个话题。围绕这个主题自己拟四个不同的讨论话题作为选项，只能选一项。等学员选择后，用一句话针对所选话题给出讨论的切入点，结束本节。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "single"
+          },
+          "prose_question": "这周读书会你最想讨论哪个话题？",
+          "pending": 1,
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "reload": true,
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "prose_meaning": "针对学员所选的话题给出讨论的切入点。"
+        },
+        "dynamic_answer": {
+          "option_count": 4,
+          "select": [
+            1
+          ]
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "这周读书会你最想讨论哪个话题？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "single",
+              "question": "这周读书会你最想讨论哪个话题？",
+              "options": [
+                {
+                  "display": "利用碎片时间"
+                },
+                {
+                  "display": "安排固定时段"
+                },
+                {
+                  "display": "寻找阅读伙伴"
+                },
+                {
+                  "display": "挑选易读书目"
+                }
+              ],
+              "generated_control": true
+            }
+          }
+        ]
+      },
+      {
+        "text": "可以从如何挑一个每天都有空的固定时段开始讨论。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dynamic-multi",
+    "source": "synthetic",
+    "tags": [
+      "dynamic",
+      "multi",
+      "natural-only",
+      "reload"
+    ],
+    "teaching_prompt": "请为初学者设计一道多选题，让学员选出两种最想尝试的校园摄影练习。现场构思四种不同且能在校园里完成的拍摄练习作为选项，不提供自由填写。等学员选完，用一句话把选中的两项串成一次拍摄安排，然后结束。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "multi"
+          },
+          "prose_question": "你最想尝试哪两种校园摄影练习？",
+          "pending": 1,
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "reload": true,
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "prose_meaning": "将学员所选的两种练习都纳入拍摄安排。"
+        },
+        "dynamic_answer": {
+          "option_count": 4,
+          "select": [
+            0,
+            2
+          ]
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "你最想尝试哪两种校园摄影练习？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "multi",
+              "question": "你最想尝试哪两种校园摄影练习？",
+              "options": [
+                {
+                  "display": "拍树影"
+                },
+                {
+                  "display": "拍教室"
+                },
+                {
+                  "display": "拍跑道"
+                },
+                {
+                  "display": "拍校门"
+                }
+              ],
+              "generated_control": true
+            }
+          }
+        ]
+      },
+      {
+        "text": "先拍一张树影，再到操场拍一张跑道。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dynamic-memory-text",
+    "source": "synthetic",
+    "tags": [
+      "dynamic",
+      "text",
+      "natural-only",
+      "reload"
+    ],
+    "teaching_prompt": "根据学员先前选定的练习项目，临场设计一道简答题。题干里要提到这个项目，请学员写下为了开始这个项目，最先要准备的一样物品。用一个文本输入框收集回答。学员提交后，简短说明这件物品在准备工作中有什么用，结束本节。",
+    "memory": {
+      "练习项目": "做纸风筝"
+    },
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text"
+          },
+          "prose_question": "准备做纸风筝时，你最先要准备哪一样物品？",
+          "pending": 1,
+          "memory": {
+            "练习项目": "做纸风筝"
+          }
+        }
+      },
+      {
+        "action": "answer",
+        "text": "竹条",
+        "reload": true,
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "prose_meaning": "结合学员填写的物品说明它在项目中的用途。"
+        },
+        "dynamic_answer": {
+          "option_count": 0,
+          "select": []
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "准备做纸风筝时，你最先要准备哪一样物品？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "准备做纸风筝时，你最先要准备哪一样物品？",
+              "placeholder": "写一件物品",
+              "generated_control": true
+            }
+          }
+        ]
+      },
+      {
+        "text": "竹条可以扎成风筝的骨架。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dynamic-same-hint",
+    "source": "synthetic",
+    "tags": [
+      "dynamic",
+      "text",
+      "mixed-script",
+      "reload"
+    ],
+    "teaching_prompt": "先请学员写下一项准备组织的班级活动。只要给出了具体活动就可以进入下一题。\n\n?[{{ 你准备组织什么班级活动？ }} ...用一句话回答]\n\n根据学员刚刚写下的活动，另出一道简答题。把活动名称写进新题干，请学员说出活动当天最需要提前确认的一件事。单独收集这道新题的答案，文本输入提示仍用“用一句话回答”。等学员提交后，说明为什么这件事值得提前确认，然后结束。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "question": "你准备组织什么班级活动？",
+            "variable": "你准备组织什么班级活动？",
+            "options": [],
+            "placeholder": "用一句话回答"
+          },
+          "pending": 1,
+          "prose_question": "你准备组织什么班级活动？",
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "text": "班级旧书交换会",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "text",
+            "placeholder": "用一句话回答"
+          },
+          "prose_question": "组织班级旧书交换会当天，你最需要提前确认哪一件事？",
+          "pending": 1,
+          "memory": {
+            "你准备组织什么班级活动？": "班级旧书交换会"
+          }
+        }
+      },
+      {
+        "action": "answer",
+        "text": "确认交换桌有没有摆好",
+        "reload": true,
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "prose_meaning": "解释为什么学员提到的这件事值得在旧书交换会前确认。"
+        },
+        "dynamic_answer": {
+          "option_count": 0,
+          "select": []
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "你准备组织什么班级活动？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "你准备组织什么班级活动？",
+              "placeholder": "用一句话回答"
+            }
+          }
+        ]
+      },
+      {
+        "text": "组织班级旧书交换会当天，你最需要提前确认哪一件事？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "text",
+              "question": "组织班级旧书交换会当天，你最需要提前确认哪一件事？",
+              "placeholder": "用一句话回答",
+              "generated_control": true,
+              "feedback": {
+                "answer_id": "replay-1-0",
+                "phase": "accepted",
+                "submission_quote": "班级旧书交换会",
+                "reason": "The learner supplied the requested activity."
+              }
+            }
+          }
+        ]
+      },
+      {
+        "text": "提前确认交换桌的位置，可以让大家到场就能摆书。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dynamic-single-custom",
+    "source": "synthetic",
+    "tags": [
+      "dynamic",
+      "single_or_text",
+      "mixed-script",
+      "reload"
+    ],
+    "teaching_prompt": "请学员先选一个校园写生地点。\n\n?[{{ 你想去哪里写生？ }} 操场 | 池塘边 | 图书馆]\n\n针对所选地点，临场设计一道新的单选题，问学员最想画什么。题干中提到所选地点，自拟三个适合该地点的写生对象作为选项，另提供文本框让学员也能自填一个对象。等待回答。针对学员最终选定或自填的对象给一句构图建议，然后结束。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "single",
+            "question": "你想去哪里写生？",
+            "variable": "你想去哪里写生？",
+            "options": [
+              [
+                "操场",
+                "操场"
+              ],
+              [
+                "池塘边",
+                "池塘边"
+              ],
+              [
+                "图书馆",
+                "图书馆"
+              ]
+            ]
+          },
+          "pending": 1,
+          "prose_question": "你想去哪里写生？",
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "values": [
+          "池塘边"
+        ],
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "single_or_text"
+          },
+          "prose_question": "在池塘边写生时你最想画什么？",
+          "pending": 1,
+          "memory": {
+            "你想去哪里写生？": "池塘边"
+          }
+        }
+      },
+      {
+        "action": "answer",
+        "text": "岸边的蓝色长椅",
+        "reload": true,
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "prose_meaning": "为学员自填的对象给一句具体的构图建议。"
+        },
+        "dynamic_answer": {
+          "option_count": 3,
+          "select": []
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "你想去哪里写生？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "single",
+              "question": "你想去哪里写生？",
+              "options": [
+                {
+                  "display": "操场"
+                },
+                {
+                  "display": "池塘边"
+                },
+                {
+                  "display": "图书馆"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "text": "在池塘边写生时你最想画什么？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "single_or_text",
+              "question": "在池塘边写生时你最想画什么？",
+              "options": [
+                {
+                  "display": "荷叶"
+                },
+                {
+                  "display": "小桥"
+                },
+                {
+                  "display": "水面倒影"
+                }
+              ],
+              "placeholder": "其他对象",
+              "generated_control": true
+            }
+          }
+        ]
+      },
+      {
+        "text": "可以把岸边的蓝色长椅放在画面左下角。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "dynamic-multi-note",
+    "source": "synthetic",
+    "tags": [
+      "dynamic",
+      "multi_or_text",
+      "mixed-script",
+      "reload"
+    ],
+    "teaching_prompt": "请学员先选一项社团活动。\n\n?[{{ 你想筹备哪项社团活动？ }} 诗歌朗读会 | 校园摄影展 | 棋类比赛]\n\n围绕选中的活动，再设计一道多选题，题干里说出活动名称，询问学员愿意承担哪些筹备任务。临场拟出四项不同的具体任务作为选项，允许多选并在同一个控件里用文字补充其他任务。等学员提交后，简要复述他选择和补充的任务，结束。",
+    "steps": [
+      {
+        "action": "start",
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "single",
+            "question": "你想筹备哪项社团活动？",
+            "variable": "你想筹备哪项社团活动？",
+            "options": [
+              [
+                "诗歌朗读会",
+                "诗歌朗读会"
+              ],
+              [
+                "校园摄影展",
+                "校园摄影展"
+              ],
+              [
+                "棋类比赛",
+                "棋类比赛"
+              ]
+            ]
+          },
+          "pending": 1,
+          "prose_question": "你想筹备哪项社团活动？",
+          "memory": {}
+        }
+      },
+      {
+        "action": "answer",
+        "values": [
+          "校园摄影展"
+        ],
+        "expected": {
+          "outcome": "interaction",
+          "question": {
+            "type": "multi_or_text"
+          },
+          "prose_question": "筹备校园摄影展时，你愿意承担哪些任务？",
+          "pending": 1,
+          "memory": {
+            "你想筹备哪项社团活动？": "校园摄影展"
+          }
+        }
+      },
+      {
+        "action": "answer",
+        "text": "帮忙给志愿者拍合影",
+        "reload": true,
+        "expected": {
+          "outcome": "finished",
+          "pending": 0,
+          "prose_meaning": "复述学员选中的两项任务以及文字补充的任务。"
+        },
+        "dynamic_answer": {
+          "option_count": 4,
+          "select": [
+            0,
+            2
+          ]
+        }
+      }
+    ],
+    "replay": [
+      {
+        "text": "你想筹备哪项社团活动？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "single",
+              "question": "你想筹备哪项社团活动？",
+              "options": [
+                {
+                  "display": "诗歌朗读会"
+                },
+                {
+                  "display": "校园摄影展"
+                },
+                {
+                  "display": "棋类比赛"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "text": "筹备校园摄影展时，你愿意承担哪些任务？",
+        "calls": [
+          {
+            "name": "interact",
+            "args": {
+              "type": "multi_or_text",
+              "question": "筹备校园摄影展时，你愿意承担哪些任务？",
+              "options": [
+                {
+                  "display": "征集照片"
+                },
+                {
+                  "display": "布置展板"
+                },
+                {
+                  "display": "给照片写说明"
+                },
+                {
+                  "display": "制作海报"
+                }
+              ],
+              "placeholder": "补充任务",
+              "generated_control": true
+            }
+          }
+        ]
+      },
+      {
+        "text": "你愿意征集照片、给照片写说明，还会帮忙给志愿者拍合影。",
+        "calls": [
+          {
+            "name": "finish",
+            "args": {}
+          }
+        ]
+      }
+    ]
   }
 ]

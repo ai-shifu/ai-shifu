@@ -51,15 +51,11 @@ async def test_clarification_keeps_authored_limits_without_correction_withholdin
         assert reference["text"] == preamble + section
         assert reference["ancestor_preambles"] == []
         notice = reference["notice"]
-        correction = "For checking-direction and authored-help correction feedback,"
-        assert correction in notice
-        assert notice.index(correction) < notice.index(
-            "Leave permitted questions unanswered"
-        )
         assert (
-            "For clarification, answer the actual side question within authored "
+            "For clarification, answer the side question within authored "
             "brevity and disclosure rules" in notice
         )
+        assert "For correction, ask the entire question assigned to this case" in notice
         assert (
             "Do not apply correction-only withholding to permitted clarification"
             in notice
@@ -120,16 +116,18 @@ async def test_clarification_keeps_authored_limits_without_correction_withholdin
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("reload", [False, True])
-@pytest.mark.parametrize("aspect_limit", [None, 2])
+@pytest.mark.parametrize(
+    "rule",
+    [
+        "For an incorrect answer, ask guiding questions without revealing reasoning.",
+        "For an incorrect answer, ask two guiding questions without revealing reasoning.",
+        "Focus on one aspect of the loop. Ask two questions about its stopping condition.",
+    ],
+)
 async def test_authored_help_retains_correction_scope_and_teacher_multiplicity(
-    reload: bool, aspect_limit: int | None
+    reload: bool, rule: str
 ) -> None:
     """Keep correction authority outside the one-aspect direction branch too."""
-    rule = (
-        "For an incorrect answer, ask two guiding questions without revealing reasoning."
-        if aspect_limit == 2
-        else "For an incorrect answer, ask guiding questions without revealing reasoning."
-    )
     script = rule + "\n\n## Question\nExplain a loop.\n?[...Explanation]\n"
     answer = "A loop always runs once."
     args = {"type": "text", "prompt": "", "placeholder": "Explanation"}
@@ -154,10 +152,16 @@ async def test_authored_help_retains_correction_scope_and_teacher_multiplicity(
         reference = json.loads(instructions[instructions.index(marker) :])
         assert reference["text"] == script
         notice = reference["notice"]
-        assert "For checking-direction and authored-help correction feedback," in notice
-        assert "Preserve authored multiplicity" in notice
-        assert "A conditional example applies only when its condition matches" in notice
-        assert "do not enumerate other gaps or supply later reasoning" in notice
+        assert "For correction, ask the entire question assigned to this case" in notice
+        assert "Preserve authored multiplicity" in instructions
+        assert "several questions within one aspect" in instructions
+        assert (
+            "Use only a matching example within the lesson-wide limit" in instructions
+        )
+        assert (
+            "Withhold answer checklists, other gaps and post-correct explanations"
+            in instructions
+        )
         assert "within authored brevity and disclosure rules" in notice
         yield "What determines repetition? When does the loop stop?"
         yield _call({**args, "review": review}, "continued")

@@ -57,8 +57,8 @@ class DirectionFocus(BaseModel):
     criterion_quote: str = Field(
         min_length=1,
         description=(
-            "Exact clause for one authored requirement; do not copy a compound sentence, "
-            "heading or checklist."
+            "Exact clause for one authored requirement. Keep details of that requirement "
+            "together and exclude independent checks, headings and checklists."
         ),
     )
     submission_quote: str | None = Field(

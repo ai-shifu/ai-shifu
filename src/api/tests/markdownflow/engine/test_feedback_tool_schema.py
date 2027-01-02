@@ -92,9 +92,17 @@ async def test_feedback_schema_requires_a_branch_only_for_a_supported_reply(
             instructions = info.instructions or ""
             assert "Tool arguments never supply teaching prose" in instructions
             assert "The evidence and diagnosis stay internal" in instructions
-            assert "Write the complete hint and question in prose first" in instructions
+            direction, ordinary = instructions.split(
+                "## Checking direction with an authored count"
+            )[1].split("## Ordinary feedback")
+            assert "verbatim from your prose, including all named details" in direction
+            assert "one focus per check" in direction
+            assert "including capitalization and punctuation" in direction
             assert "All fields in the feedback object stay internal" in instructions
-            assert "new correction question from prose" in instructions
+            assert "Write the complete question in its own paragraph" in direction
+            assert "several questions within one aspect" in ordinary
+            assert "uncounted directions" in ordinary
+            assert "Keep the chosen branch through subsequent calls" in ordinary
             assert interact.is_valid({**args, "feedback": review})
             assert interact.is_valid(
                 {**args, "question": QUESTION, "feedback": _direction()}

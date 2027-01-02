@@ -186,7 +186,13 @@ def test_old_prompt_resumes_under_its_original_key_without_expanding_prose(
             for part in message.parts
             if isinstance(part, UserPromptPart)
         )
-        assert f"<script>\n{script}\n</script>" in prompt
+        assert stored.script.script == script
+        parsed_control = (
+            '<control>{"question": "goal", "placeholder": "Your topic", '
+            '"type": "text"}</control>'
+        )
+        expected_script = script.replace(control, parsed_control)
+        assert f"<script>\n{expected_script}\n</script>" in prompt
         assert f"<constraints>\n{brief}\n</constraints>" in prompt
         assert previous not in prompt
         assert _memory(prompt)["pace"] == "slow"

@@ -65,6 +65,7 @@ the controls with the MarkdownFlow renderer, and submits scripted learner answer
 ```bash
 python scripts/evaluate_mdf_interactions.py
 python scripts/evaluate_mdf_interactions.py --suite smoke
+python scripts/evaluate_mdf_interactions.py --suite dynamic --json /tmp/dynamic-replay.json
 python scripts/evaluate_mdf_interactions.py --list
 python scripts/evaluate_mdf_interactions.py --case <case-id> --json /tmp/interaction-replay.json
 ```
@@ -75,7 +76,11 @@ access or provider credentials. Use `--cases <path>` to load another catalog of 
 same shape. The [coverage inventory](mdf_interactions/README.md) lists the
 short teaching paths and the replay regressions. Start with `--suite smoke`
 for the core controls and multi-turn teaching paths. Langfuse access is only
-needed when curating examples.
+needed when curating examples. Use `--suite dynamic` for the six cases where
+the model designs a new question. The default full suite includes them.
+The same selector works with `--live`, `--repeat` and `--compare`.
+In live mode, each run selects answers from its own rendered options. Inspect
+the submitted labels and values in each column of the review page.
 
 Live mode sends the checkout's current prompts to a configured model provider
 through the backend model adapter. Set credentials in the local `src/api/.env`

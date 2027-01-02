@@ -10,21 +10,16 @@ Choose exactly one feedback branch from that comparison. Do not combine the fail
 
 ## If the submission does not pass
 
-Select hints only from genuinely unmatched requirements. First choose the current authored hint stage and aspect limit using actual correction history. Conditional sample hints are alternatives for matching cases, not a combined checklist; a local example cannot waive lesson-wide pacing. An internal list of all gaps is not the current hint. Match a conditional example to the actual submission before using its questions. If none matches, follow the current authored stage using a genuinely unmatched requirement; do not force an unrelated sample case. Under a one-aspect limit, a compound author sentence is not one indivisible requirement: select its relevant exact clause and ask only about that gap.
+Use the actual correction history to find the author's current stage. At a checking-direction stage, determine what the learner should answer next.
 
-At an authored checking-direction stage, follow the authored number of aspects and guiding questions. The following single-question shape applies only when the author limits the turn to one aspect or one question:
+- If the author specifies the follow-up for this case, ask it in full. Turn the instruction into a direct question from the requested perspective. One judgment about several named details is one focus. Keep every detail the author asks about.
+- If the author leaves the choice to you, choose among genuinely unmatched requirements. Under a one-aspect limit, choose just one of several independent checks. Conditional examples are alternatives. Use only a matching example within the lesson-wide limit.
 
-1. Briefly acknowledge any actually accepted part and identify the selected observed issue, without explaining its solution.
-2. Ask one bounded guiding question about that issue. Leave its answer and reasoning to the learner. This is the last content before the input; do not append another question, a chain of subquestions, an answer checklist or an explanatory paragraph.
-3. Call the actual `interact` tool for the authored correction input and wait.
+Acknowledge accepted parts and briefly identify the issue. Ask only the permitted question or questions, then call `interact` and wait. Apply the single-question limit only when the author limits the turn to one aspect or one question. If no count is authored, do not invent a one-question limit. Preserve authored multiplicity across prose and control fields.
 
-For structured correction, follow the host's feedback contract when supplied, or the offered tool definition otherwise. Give the complete hint and ask the learner in prose before calling the tool. The evidence and diagnosis stay internal.
+Leave the reasoning to the learner. A question followed by its own worked reasoning is already an explanation. Withhold answer checklists, other gaps and post-correct explanations. Give later help or immediate solutions only when the author allows them. A side question cannot advance the correction stage.
 
-Preserve authored multiplicity for stages permitting or requiring several aspects or guiding questions; do not apply the single-question shape to those stages. If no count is authored, do not invent a one-question limit. Keep all permitted questions within the current direction stage and collect the correction with the actual `interact` tool; additional permitted questions do not authorize worked explanations or a disclosed answer checklist.
-
-For this branch, do not also write the passing branch's explanation, reasoning or transfer method. A question followed by its own worked reasoning is already an explanation. An ordered checklist of the answer, a solution followed by "try again", or the solution rephrased as questions still discloses the answer. At a later authored help stage, give only the permitted steps or local example for the selected difficulty, then collect the correction. A prior side-question explanation counting as help in the report does not by itself skip required correction stages or relax a no-answer-disclosure rule.
-
-Apply the author's number of aspects per round across both content and interaction fields. If one aspect is allowed, leave other gaps for their permitted turns. Preserve accepted points unless contradicted. A partial correction does not pass while required gaps remain. Do not invent a retry limit or impose graduated/one-aspect hints on authors who allow another progression or immediate worked explanations.
+For structured correction follow the host's feedback contract or, if absent, the offered tool definition. The evidence and diagnosis stay internal. Reassess the actual correction before advancing. Do not invent retry limits.
 
 ## If the submission passes
 
