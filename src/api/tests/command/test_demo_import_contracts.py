@@ -10,7 +10,8 @@ import pytest
 from flask import Flask
 from flaskr.command import update_shifu_demo as demo
 from flaskr.dao import db
-from flaskr.service.shifu.models import AiCourseAuth
+from flaskr.service.shifu.consts import UNIT_TYPE_VALUE_TRIAL
+from flaskr.service.shifu.models import AiCourseAuth, PublishedOutlineItem
 from flaskr.service.user.models import UserInfo
 
 from tests.service.billing.test_billing_callbacks import (
@@ -244,3 +245,196 @@ def test_demo_command_processes_both_languages_or_respects_skip(
         "cn-course",
         "en-course",
     ]
+
+
+def _demo_file_hash(filename: str) -> str:
+    demo_path = Path(__file__).resolve().parents[2] / "demo_shifus" / filename
+    return hashlib.sha256(demo_path.read_bytes()).hexdigest()
+
+
+def _seed_published_demo_lesson(shifu_bid: str, lesson_bid: str, prompt: str) -> None:
+    db.session.add(
+        PublishedOutlineItem(
+            outline_item_bid=lesson_bid,
+            shifu_bid=shifu_bid,
+            title="Lesson",
+            type=UNIT_TYPE_VALUE_TRIAL,
+            parent_bid=f"{shifu_bid}-chapter",
+            content="Lesson content",
+            ask_llm_system_prompt=prompt,
+            deleted=0,
+        )
+    )
+    db.session.commit()
+
+
+def _published_prompt(lesson_bid: str) -> str:
+    item = PublishedOutlineItem.query.filter_by(outline_item_bid=lesson_bid).one()
+    return str(item.ask_llm_system_prompt or "")
+
+
+def test_unchanged_demo_generates_missing_ask_prompts_once_model_is_ready(
+    demo_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configuration = {
+        "DEMO_SHIFU_BID": "cn-course",
+        "DEMO_SHIFU_HASH": _demo_file_hash("cn_demo.json"),
+        "DEMO_EN_SHIFU_BID": "en-course",
+        "DEMO_EN_SHIFU_HASH": _demo_file_hash("en_demo.json"),
+    }
+    monkeypatch.setattr(demo, "get_env_config", lambda _key: False)
+    monkeypatch.setattr(
+        demo, "get_config", lambda key, _default: configuration.get(key)
+    )
+    importer, publisher = Mock(), Mock()
+    monkeypatch.setattr(demo, "import_shifu", importer)
+    monkeypatch.setattr(demo, "publish_shifu_draft", publisher)
+    monkeypatch.setattr(demo, "_ensure_creator_permissions", Mock())
+    _seed_published_demo_lesson("cn-course", "cn-lesson", "")
+    _seed_published_demo_lesson("en-course", "en-lesson", "")
+
+    generated = []
+
+    def generate_prompts(_app: Flask, shifu_id: str, _snapshot: object = None) -> None:
+        generated.append(shifu_id)
+        item = PublishedOutlineItem.query.filter_by(shifu_bid=shifu_id).one()
+        item.ask_llm_system_prompt = f"generated:{shifu_id}"
+        db.session.commit()
+
+    monkeypatch.setattr(demo, "_run_summary_with_error_handling", generate_prompts)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_MODEL_1_ID", "gpt-test")
+
+    demo.update_demo_shifu(demo_app)
+
+    importer.assert_not_called()
+    publisher.assert_not_called()
+    assert generated == ["cn-course", "en-course"]
+    assert _published_prompt("cn-lesson") == "generated:cn-course"
+    assert _published_prompt("en-lesson") == "generated:en-course"
+
+    generated.clear()
+    demo.update_demo_shifu(demo_app)
+
+    assert generated == []
+    assert _published_prompt("cn-lesson") == "generated:cn-course"
+    assert _published_prompt("en-lesson") == "generated:en-course"
+
+
+def test_unchanged_demo_keeps_blank_ask_prompts_until_model_is_configured(
+    demo_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configuration = {
+        "DEMO_SHIFU_BID": "cn-course",
+        "DEMO_SHIFU_HASH": _demo_file_hash("cn_demo.json"),
+        "DEMO_EN_SHIFU_BID": "en-course",
+        "DEMO_EN_SHIFU_HASH": _demo_file_hash("en_demo.json"),
+    }
+    monkeypatch.setattr(demo, "get_env_config", lambda _key: False)
+    monkeypatch.setattr(
+        demo, "get_config", lambda key, _default: configuration.get(key)
+    )
+    monkeypatch.setattr(demo, "import_shifu", Mock())
+    monkeypatch.setattr(demo, "publish_shifu_draft", Mock())
+    monkeypatch.setattr(demo, "_ensure_creator_permissions", Mock())
+    generate_prompts = Mock()
+    monkeypatch.setattr(demo, "_run_summary_with_error_handling", generate_prompts)
+    _seed_published_demo_lesson("cn-course", "cn-lesson", "")
+    _seed_published_demo_lesson("en-course", "en-lesson", "")
+    monkeypatch.delenv("LLM_MODEL_1_ID", raising=False)
+
+    demo.update_demo_shifu(demo_app)
+
+    generate_prompts.assert_not_called()
+    assert _published_prompt("cn-lesson") == ""
+    assert _published_prompt("en-lesson") == ""
+
+
+def _seed_published_demo_chapter(
+    shifu_bid: str, chapter_bid: str, lesson_bid: str, lesson_prompt: str
+) -> None:
+    db.session.add_all(
+        [
+            PublishedOutlineItem(
+                outline_item_bid=chapter_bid,
+                shifu_bid=shifu_bid,
+                title="Chapter",
+                type=UNIT_TYPE_VALUE_TRIAL,
+                parent_bid="",
+                position="04",
+                content="",
+                ask_llm_system_prompt="",
+                deleted=0,
+            ),
+            PublishedOutlineItem(
+                outline_item_bid=lesson_bid,
+                shifu_bid=shifu_bid,
+                title="Lesson",
+                type=UNIT_TYPE_VALUE_TRIAL,
+                parent_bid=chapter_bid,
+                position="0401",
+                content="Lesson content",
+                ask_llm_system_prompt=lesson_prompt,
+                deleted=0,
+            ),
+        ]
+    )
+    db.session.commit()
+
+
+def test_unchanged_demo_does_not_regenerate_when_trial_root_prompt_stays_blank(
+    demo_app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    configuration = {
+        "DEMO_SHIFU_BID": "cn-course",
+        "DEMO_SHIFU_HASH": _demo_file_hash("cn_demo.json"),
+        "DEMO_EN_SHIFU_BID": "en-course",
+        "DEMO_EN_SHIFU_HASH": _demo_file_hash("en_demo.json"),
+    }
+    monkeypatch.setattr(demo, "get_env_config", lambda _key: False)
+    monkeypatch.setattr(
+        demo, "get_config", lambda key, _default: configuration.get(key)
+    )
+    monkeypatch.setattr(demo, "import_shifu", Mock())
+    monkeypatch.setattr(demo, "publish_shifu_draft", Mock())
+    monkeypatch.setattr(demo, "_ensure_creator_permissions", Mock())
+    _seed_published_demo_chapter("cn-course", "cn-chapter", "cn-lesson", "")
+    _seed_published_demo_chapter("en-course", "en-chapter", "en-lesson", "")
+
+    generated = []
+    child_bids = {"cn-lesson", "en-lesson"}
+
+    def generate_prompts(_app: Flask, shifu_id: str, _snapshot: object = None) -> None:
+        generated.append(shifu_id)
+        # Generation fills chapter children and leaves outline roots blank.
+        children = PublishedOutlineItem.query.filter(
+            PublishedOutlineItem.shifu_bid == shifu_id,
+            PublishedOutlineItem.outline_item_bid.in_(child_bids),
+        ).all()
+        for item in children:
+            item.ask_llm_system_prompt = f"generated:{item.outline_item_bid}"
+        db.session.commit()
+
+    monkeypatch.setattr(demo, "_run_summary_with_error_handling", generate_prompts)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+    monkeypatch.setenv("LLM_MODEL_1_ID", "gpt-test")
+
+    demo.update_demo_shifu(demo_app)
+
+    assert generated == ["cn-course", "en-course"]
+    assert _published_prompt("cn-lesson") == "generated:cn-lesson"
+    assert _published_prompt("en-lesson") == "generated:en-lesson"
+    assert _published_prompt("cn-chapter") == ""
+    assert _published_prompt("en-chapter") == ""
+
+    generated.clear()
+    demo.update_demo_shifu(demo_app)
+
+    assert generated == []
+    assert _published_prompt("cn-lesson") == "generated:cn-lesson"
+    assert _published_prompt("en-lesson") == "generated:en-lesson"
+    assert _published_prompt("cn-chapter") == ""
+    assert _published_prompt("en-chapter") == ""

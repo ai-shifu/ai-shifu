@@ -38,8 +38,9 @@ Source archives without Git metadata keep the package-version-only display.
 
 ### Essential Environment Variables
 
-Before starting the backend or running Flask migration commands, configure a
-provider API key plus `LLM_MODEL_1_ID`, which has no default. Model IDs 2-9
+Before starting the API or Celery workers, configure a provider API key plus
+`LLM_MODEL_1_ID`, which has no default. Flask migration and other bootstrap
+commands can run without that model ID. Model IDs 2-9
 are optional. Names for all numbers are optional; omitted or blank names display
 the configured model ID. A name without a model ID does not enable a number.
 For an existing database, follow [Upgrading to numbered models](../INSTALL_MANUAL.md#upgrading-to-numbered-models).
@@ -822,8 +823,9 @@ and selects a value by length. Run `node scripts/generate_toast_durations.mjs
 - Example Docker file: `docker/.env.example.full`
 - Important groups: LLM API keys and numbered model configurations, database, Redis, auth, storage, app config
 
-Every backend environment requires a provider key and `LLM_MODEL_1_ID`, which
-has no default. Nonblank IDs enable optional numbers 2-9, using stable
+Every serving backend environment requires a provider key and `LLM_MODEL_1_ID`,
+which has no default. Bootstrap commands such as migrations can run before that
+model ID is set. Nonblank IDs enable optional numbers 2-9, using stable
 identifiers that may have gaps. Names for all numbers are optional and fall back
 to their configured model IDs when omitted
 or blank. Names without IDs do not enable options.

@@ -87,6 +87,25 @@ class TestConfigInitialization:
         # Verify error was logged with traceback
         app.logger.exception.assert_called()
 
+    def test_init_without_default_model_id(self, monkeypatch: object) -> None:
+        """Allow Flask config construction before a serving model ID is set."""
+        monkeypatch.setenv("SQLALCHEMY_DATABASE_URI", "test-db-uri")
+        monkeypatch.setenv("SECRET_KEY", "test-secret")
+        monkeypatch.delenv("LLM_MODEL_1_ID", raising=False)
+        monkeypatch.setenv("UNIVERSAL_VERIFICATION_CODE", "123456")
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+
+        app = Flask(__name__)
+        app.logger = MagicMock()
+        parent_config = MagicMock()
+
+        config = Config(parent_config, app)
+
+        assert config.parent == parent_config
+        app.logger.info.assert_called_with(
+            "Environment configuration validated successfully"
+        )
+
     def test_global_instance_set(self, monkeypatch: object) -> None:
         """Test that global instance is set on initialization."""
         # Set up environment

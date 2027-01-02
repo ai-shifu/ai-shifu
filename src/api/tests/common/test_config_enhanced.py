@@ -69,10 +69,10 @@ class TestEnhancedConfigValidation:
             config.validate_environment()
 
     @pytest.mark.parametrize("value", [None, "", "   "])
-    def test_default_model_id_is_required(
+    def test_bootstrap_allows_missing_default_model_id(
         self, monkeypatch: pytest.MonkeyPatch, value: str | None
     ) -> None:
-        """Reject startup when the default model ID is missing or blank."""
+        """Allow migrations and other bootstrap commands without a model ID."""
         required_name = "LLM_MODEL_1_ID"
         monkeypatch.setenv("OPENAI_API_KEY", "test-key")
         monkeypatch.setenv("LLM_MODEL_1_NAME", "Default")
@@ -87,7 +87,49 @@ class TestEnhancedConfigValidation:
                 for name in ("OPENAI_API_KEY", "LLM_MODEL_1_NAME", "LLM_MODEL_1_ID")
             }
         )
+        config.validate_environment()
+        assert config._validated is True
+
+    @pytest.mark.parametrize("value", [None, "", "   "])
+    def test_serving_requires_default_model_id(
+        self, monkeypatch: pytest.MonkeyPatch, value: str | None
+    ) -> None:
+        """Reject API and Celery serving when the default model ID is missing."""
+        from flaskr.common.config import validate_serving_llm_config
+
+        required_name = "LLM_MODEL_1_ID"
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("LLM_MODEL_1_NAME", "Default")
+        monkeypatch.setenv("LLM_MODEL_1_ID", "gpt-test")
+        if value is None:
+            monkeypatch.delenv(required_name, raising=False)
+        else:
+            monkeypatch.setenv(required_name, value)
         with pytest.raises(EnvironmentConfigError, match=required_name):
+            validate_serving_llm_config()
+
+    def test_serving_accepts_routable_default_model_id(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Allow serving once model 1 is present and LiteLLM can route it."""
+        from flaskr.common.config import validate_serving_llm_config
+
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("LLM_MODEL_1_ID", "gpt-test")
+        validate_serving_llm_config()
+
+    def test_bootstrap_still_rejects_unroutable_default_model_id(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Keep rejecting a present model ID that LiteLLM cannot route."""
+        monkeypatch.setenv("OPENAI_API_KEY", "test-key")
+        monkeypatch.setenv("LLM_MODEL_1_ID", "vanchin/model")
+        config = EnhancedConfig(
+            {name: ENV_VARS[name] for name in ("OPENAI_API_KEY", "LLM_MODEL_1_ID")}
+        )
+        with pytest.raises(
+            EnvironmentConfigError, match="not a model id LiteLLM recognizes"
+        ):
             config.validate_environment()
 
     @pytest.mark.parametrize("display_name", [None, "", "   "])

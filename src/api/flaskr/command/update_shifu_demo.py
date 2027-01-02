@@ -8,13 +8,23 @@ from pathlib import Path
 from flask import Flask
 from werkzeug.datastructures import FileStorage
 
-from flaskr.common.config import get_config as get_env_config
+from flaskr.common.config import (
+    EnvironmentConfigError,
+    validate_serving_llm_config,
+)
+from flaskr.common.config import (
+    get_config as get_env_config,
+)
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope, unit_of_work
 from flaskr.service.config.funcs import add_config, get_config, update_config
-from flaskr.service.shifu.models import AiCourseAuth
+from flaskr.service.shifu.consts import UNIT_TYPE_VALUE_NORMAL, UNIT_TYPE_VALUE_TRIAL
+from flaskr.service.shifu.models import AiCourseAuth, PublishedOutlineItem
 from flaskr.service.shifu.shifu_import_export_funcs import import_shifu
-from flaskr.service.shifu.shifu_publish_funcs import publish_shifu_draft
+from flaskr.service.shifu.shifu_publish_funcs import (
+    _run_summary_with_error_handling,
+    publish_shifu_draft,
+)
 from flaskr.service.user.models import UserInfo
 from flaskr.util import generate_id
 
@@ -127,6 +137,31 @@ def _ensure_creator_permissions(app: Flask, shifu_bid: str) -> None:
             auth.status = 1
 
 
+def _demo_ask_prompts_missing(shifu_bid: str) -> bool:
+    """Return whether published demo lessons still lack generated Ask prompts."""
+    lessons = PublishedOutlineItem.query.filter(
+        PublishedOutlineItem.shifu_bid == shifu_bid,
+        PublishedOutlineItem.deleted == 0,
+        PublishedOutlineItem.type.in_((UNIT_TYPE_VALUE_TRIAL, UNIT_TYPE_VALUE_NORMAL)),
+        PublishedOutlineItem.parent_bid != "",
+    ).all()
+    return any(
+        not str(lesson.ask_llm_system_prompt or "").strip() for lesson in lessons
+    )
+
+
+def _generate_missing_demo_ask_prompts(app: Flask, shifu_bid: str) -> None:
+    """Generate Ask prompts for an already imported demo once a model exists."""
+    if not _demo_ask_prompts_missing(shifu_bid):
+        return
+    try:
+        validate_serving_llm_config()
+    except EnvironmentConfigError:
+        return
+    # Summary generation owns its transactions, so this runs after import.
+    _run_summary_with_error_handling(app, shifu_bid)
+
+
 def update_demo_shifu(app: Flask) -> None:
     """Update demo shifu for both Chinese and English versions."""
     if get_env_config("SKIP_DEMO_SHIFU_IMPORT"):
@@ -148,6 +183,7 @@ def update_demo_shifu(app: Flask) -> None:
             )
             app.logger.info("Chinese demo shifu bid: %s", cn_shifu_bid)
             _ensure_creator_permissions(app, cn_shifu_bid)
+        _generate_missing_demo_ask_prompts(app, cn_shifu_bid)
 
         # Process English demo shifu (en_demo.json -> DEMO_EN_SHIFU_BID)
         with unit_of_work():
@@ -161,3 +197,4 @@ def update_demo_shifu(app: Flask) -> None:
             )
             app.logger.info("English demo shifu bid: %s", en_shifu_bid)
             _ensure_creator_permissions(app, en_shifu_bid)
+        _generate_missing_demo_ask_prompts(app, en_shifu_bid)

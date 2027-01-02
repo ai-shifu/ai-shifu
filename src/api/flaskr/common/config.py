@@ -6,8 +6,10 @@ import json
 import logging
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from flask import Config as FlaskConfig
@@ -16,7 +18,7 @@ from flask import Flask
 from flaskr.common.client_ip import validate_trusted_proxy_cidrs
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
 
 class EnvironmentConfigError(Exception):
@@ -928,7 +930,11 @@ Default: "phone".""",
     ),
     "LLM_MODEL_1_ID": EnvVar(
         name="LLM_MODEL_1_ID",
-        description="Routed text model ID for course model 1. Required at startup; no default.",
+        description=(
+            "Routed text model ID for course model 1. Required to serve the API "
+            "and Celery workers; no default. Migrations and other bootstrap "
+            "commands can run without it."
+        ),
         group="llm",
         required=True,
     ),
@@ -2340,7 +2346,7 @@ REDIS_KEY_SUFFIXES: dict[str, str] = {
 def _llm_model_1_route_problem(model: object) -> str | None:
     """Explain why LLM_MODEL_1_ID cannot be served, or return None."""
     if not str(model or "").strip():
-        return None  # Reported as a missing required variable.
+        return None  # Reported as a missing serving variable when required.
     from flaskr.common.llm_routing import resolve_route
 
     route = resolve_route(model)
@@ -2366,6 +2372,91 @@ def _llm_model_1_route_problem(model: object) -> str | None:
     return None
 
 
+def _llm_model_1_config_problem(*, required: bool) -> str | None:
+    """Return the LLM_MODEL_1_ID problem for bootstrap or serving, if any."""
+    raw_model_1 = str(os.environ.get("LLM_MODEL_1_ID") or "")
+    model_1 = __ENHANCED_CONFIG__._interpolate(raw_model_1)
+    if raw_model_1.strip() and not model_1.strip():
+        return f"LLM_MODEL_1_ID {raw_model_1.strip()!r} expands to an empty value"
+    if not model_1.strip():
+        if not required:
+            return None
+        description = ENV_VARS["LLM_MODEL_1_ID"].description
+        return (
+            "Missing required environment variables (must be set in environment):\n"
+            f"- LLM_MODEL_1_ID: {description}"
+        )
+    return _llm_model_1_route_problem(model_1)
+
+
+def validate_serving_llm_config() -> None:
+    """Require a routable LLM_MODEL_1_ID before the API or Celery serves traffic."""
+    problem = _llm_model_1_config_problem(required=True)
+    if problem:
+        raise EnvironmentConfigError(problem)
+
+
+def _cli_tokens(argv: Sequence[str]) -> list[str]:
+    """Return argv tokens after a Python ``-m`` launcher, if present."""
+    tokens = [str(arg) for arg in argv]
+    if (
+        len(tokens) >= 3
+        and Path(tokens[0]).name.lower().startswith("python")
+        and tokens[1] == "-m"
+    ):
+        return tokens[2:]
+    return tokens
+
+
+def _is_flask_cli_launcher(launcher: str) -> bool:
+    """Return whether argv[0] is the Flask console script or module file."""
+    path = Path(launcher)
+    name = path.name.lower()
+    if name in {"flask", "flask.exe"} or name.startswith("flask"):
+        return True
+    # python -m flask sets argv[0] to flask/__main__.py, not "flask".
+    return name == "__main__.py" and path.parent.name.lower() == "flask"
+
+
+def _flask_cli_command(argv: Sequence[str]) -> str | None:
+    """Return the Flask CLI command name, or None when this is not Flask."""
+    tokens = _cli_tokens(argv)
+    if not tokens:
+        return None
+    if not _is_flask_cli_launcher(tokens[0]):
+        return None
+    index = 1
+    while index < len(tokens):
+        token = tokens[index]
+        if token in {"--app", "-A", "--env-file", "-e"}:
+            index += 2
+            continue
+        if token.startswith("-"):
+            index += 1
+            continue
+        return token
+    return None
+
+
+def current_process_requires_serving_llm_config(
+    argv: Sequence[str] | None = None,
+    *,
+    main_module: bool = False,
+) -> bool:
+    """Return whether this process is starting the API and must have a model ID."""
+    if main_module:
+        return True
+    tokens = _cli_tokens(sys.argv if argv is None else argv)
+    if not tokens:
+        return False
+    launcher = Path(tokens[0])
+    launcher_name = launcher.name.lower()
+    launcher_parts = {part.lower() for part in launcher.parts}
+    if launcher_name.startswith("gunicorn") or "gunicorn" in launcher_parts:
+        return True
+    return _flask_cli_command(tokens) == "run"
+
+
 class EnhancedConfig:
     """Enhanced configuration management with validation and type safety."""
 
@@ -2380,16 +2471,9 @@ class EnhancedConfig:
         errors = []
         missing_required = []
         validation_errors = []
-        # Check if at least one LLM is configured
-        raw_model_1 = str(os.environ.get("LLM_MODEL_1_ID") or "")
-        # Expand ``${VAR}`` like normal reads before routing the id.
-        model_1 = self._interpolate(raw_model_1)
-        if raw_model_1.strip() and not model_1.strip():
-            llm_problem = (
-                f"LLM_MODEL_1_ID {raw_model_1.strip()!r} expands to an empty value"
-            )
-        else:
-            llm_problem = _llm_model_1_route_problem(model_1)
+        # Bootstrap may construct the app without a model ID. Serving entry
+        # points call validate_serving_llm_config() before accepting traffic.
+        llm_problem = _llm_model_1_config_problem(required=False)
         if llm_problem:
             errors.append(llm_problem)
         if (
@@ -2408,6 +2492,9 @@ class EnhancedConfig:
                 raw_value = raw_value.strip()
 
             if env_var.required and not raw_value:
+                # LLM_MODEL_1_ID is required to serve, not to run migrations.
+                if var_name == "LLM_MODEL_1_ID":
+                    continue
                 missing_required.append(f"- {var_name}: {env_var.description}")
                 continue
             # Get value (from environment or default)
@@ -2575,7 +2662,7 @@ class EnhancedConfig:
                 "# AI-Shifu Environment Configuration - REQUIRED VARIABLES",
                 "# These are the bare minimum values that must be set.",
                 "# Create configuration with python3 scripts/prepare_env.py from the repository root.",
-                "# Set LLM_MODEL_1_ID before startup; no default. Names are optional and use IDs when blank.",
+                "# Set LLM_MODEL_1_ID before serving the API or Celery; no default. Names are optional and use IDs when blank.",
                 "# Existing installs: see INSTALL_MANUAL.md#upgrading-to-numbered-models.\n",
             ]
         else:
@@ -2584,7 +2671,7 @@ class EnhancedConfig:
                 "# Run python3 scripts/prepare_env.py from the repository root to create docker/.env.",
                 "# The installer generates SECRET_KEY once; existing configurations are never overwritten.",
                 "# Configure a provider API key in the resulting file.",
-                "# Set LLM_MODEL_1_ID before startup; no default. Names are optional and use IDs when blank.",
+                "# Set LLM_MODEL_1_ID before serving the API or Celery; no default. Names are optional and use IDs when blank.",
                 "# Existing installs: see INSTALL_MANUAL.md#upgrading-to-numbered-models.\n",
             ]
 
