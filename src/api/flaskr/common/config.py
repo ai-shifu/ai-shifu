@@ -26,6 +26,30 @@ class EnvironmentConfigError(Exception):
 MAX_COURSE_PRICE = Decimal("99999999.99")
 
 
+def _retired_credit_precision_problem() -> str | None:
+    """Report a leftover BILL_CREDIT_PRECISION value that is not the ledger unit.
+
+    The credit ledger unit is a code constant (two decimals) and the setting
+    is gone. A deployment that ran with another value holds amounts at another
+    scale, so it must not start as if nothing changed.
+    """
+    raw_value = (os.environ.get("BILL_CREDIT_PRECISION") or "").strip()
+    if not raw_value:
+        return None
+    try:
+        if int(raw_value) == 2:
+            return None
+    except ValueError:
+        pass
+    return (
+        f"- BILL_CREDIT_PRECISION: set to {raw_value!r}, but the setting was "
+        "removed and credit amounts are always kept to 2 decimals. Credit "
+        "balances recorded at another precision must be reconciled before "
+        "this release can run; then unset the variable. Do not just change "
+        "it to 2."
+    )
+
+
 def parse_nonnegative_cent_amount(value: object) -> Decimal:
     """Parse an amount that fits the course-price DECIMAL(10, 2) columns."""
     try:
@@ -2392,6 +2416,9 @@ class EnhancedConfig:
                 "- CREATOR_INTEGRATION_ENCRYPTION_KEY: required when "
                 "CREATOR_CUSTOMIZATION_ENABLED is true"
             )
+        retired_precision_problem = _retired_credit_precision_problem()
+        if retired_precision_problem:
+            validation_errors.append(retired_precision_problem)
         for var_name, env_var in self.env_vars.items():
             # Check required variables (those with required=True)
             raw_value = os.environ.get(var_name)
