@@ -29,6 +29,18 @@ abnormal cases cannot cause irreversible loss. Prefer practical reliability
 and bounded, recoverable failures over complexity added only to pursue
 perfect AI behavior.
 
+## Keep the solution simple (KISS)
+
+Before writing code, identify what users need and which existing behavior must
+still work. Trace the current path first. If your design adds persistent state,
+an abstraction, a setting, or recovery logic, consider a simpler design without
+it. Keep each addition only when a current requirement justifies it. If the
+choice depends on an unconfirmed product assumption, clarify it first.
+
+Before submitting, trace one real use case through the change. Remove layers
+that only forward calls, give each piece of mutable state one owner, and cut
+branches that serve only hypothetical future needs.
+
 ## Do
 
 - Read the nearest `AGENTS.md` before editing and use `ARCHITECTURE.md` to
@@ -77,6 +89,9 @@ perfect AI behavior.
 - During code review, evaluate only whether the pull request solves its stated
   problem correctly, safely, completely, and with adequate tests, including
   regressions or contract effects introduced by the change.
+- Request simplification when a concrete alternative meets the same requirements
+  and materially reduces maintenance work. Point to what can be removed, show
+  how the simpler path preserves behavior, and explain the tradeoff.
 - Keep shared instruction surfaces aligned. When shared rules move, update the
   owning `AGENTS.md` files and any affected navigation links in the same change.
 - Treat product analytics as a completion requirement for every new user-facing

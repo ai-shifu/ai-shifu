@@ -357,6 +357,42 @@ it('does not show pause state belonging to another input anchor', () => {
   ).not.toBeInTheDocument();
 });
 
+it('shows microphone levels only for an empty draft during live capture', () => {
+  const voice = mockLiveVoiceController({
+    anchorElementBid: 'anchor',
+    open: true,
+    state: 'listening',
+    microphoneMode: 'live',
+  });
+  const input = (overrides: Partial<typeof voice> = {}, value = '') => (
+    <LiveVoiceAskInput
+      {...inputProps}
+      value={value}
+      controller={{ ...voice, ...overrides }}
+      target={target}
+    />
+  );
+  const { container, rerender } = render(input());
+  const field = screen.getByRole('textbox');
+  const wave = () => container.querySelector('[data-audio-waveform]');
+  expect(wave()).toHaveAttribute('aria-hidden', 'true');
+  rerender(input({ state: 'speaking' }));
+  expect(wave()).toBeInTheDocument();
+  for (const inactive of [
+    input({}, 'draft'),
+    input({}, ' '),
+    input({ microphoneMode: 'muted' }),
+    input({ paused: true }),
+    input({ microphonePending: true }),
+    input({ state: 'reconnecting' }),
+    input({ anchorElementBid: 'other' }),
+  ]) {
+    rerender(inactive);
+    expect(wave()).toBeNull();
+    expect(screen.getByRole('textbox')).toBe(field);
+  }
+});
+
 it('keeps the same X and teacher ring while toggling only the microphone', () => {
   const controller = mockLiveVoiceController({
     anchorElementBid: 'anchor',
@@ -660,6 +696,17 @@ it('uses the same level for either speaker, stops sampling for reduced motion an
     expect(action.style.getPropertyValue('--voice-level')).toBe('');
     expect(action.style.getPropertyValue('--voice-silence')).toBe('');
     expect(action).toHaveClass('voiceActive');
+    request.mockClear();
+    rerender(composer(controller));
+    const waveform = document.querySelector('[data-audio-waveform]');
+    expect(waveform).toHaveClass('quiet');
+    rerender(composer({ ...controller, inputActive: true }));
+    expect(waveform).not.toHaveClass('quiet');
+    expect(request).not.toHaveBeenCalled();
+    // Resume the original ring-only test with the microphone muted.
+    rerender(
+      composer({ ...controller, state: 'speaking', microphoneMode: 'muted' }),
+    );
     media.matches = false;
     media.dispatchEvent(new Event('change'));
     tick!(6350);

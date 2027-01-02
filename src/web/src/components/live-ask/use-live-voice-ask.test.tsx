@@ -1826,8 +1826,13 @@ describe('useLiveVoiceAsk browser-direct transport', () => {
     act(() => mockSockets[0].open());
     await makeReady();
     const { onInputFrame } = mockActivateAudio.mock.calls[0][0];
-    const speech = new Int16Array(640).fill(1500).buffer;
+    // Adjacent PCM16 levels straddle the Live threshold (0.015) despite both
+    // being loud enough to display on the waveform.
+    const quiet = new Int16Array(640).fill(491).buffer;
+    const speech = new Int16Array(640).fill(492).buffer;
     const silence = new ArrayBuffer(1280);
+    act(() => onInputFrame(quiet));
+    expect(screen.getByTestId('input-active')).toHaveTextContent('false');
     act(() => onInputFrame(speech));
     expect(screen.getByTestId('input-active')).toHaveTextContent('true');
     act(() => onInputFrame(silence));
