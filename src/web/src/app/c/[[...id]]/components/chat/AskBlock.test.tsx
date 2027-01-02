@@ -2254,6 +2254,52 @@ describe('AskBlock', () => {
       expect(input).toHaveValue('');
     });
 
+    it.each([false, true])(
+      'does not revive a failed draft after an in-flight clear on revisit (mobile=%s)',
+      async mobileStyle => {
+        const slideA = listenAsk({ elementBid: 'element-a', mobileStyle });
+        const slideB = listenAsk({ elementBid: 'element-b', mobileStyle });
+        const { rerender } = render(slideA);
+        await sendQuestion('Question for A');
+        const input = screen.getByLabelText('ask-input');
+        fireEvent.change(input, { target: { value: 'Typed while waiting' } });
+        fireEvent.change(input, { target: { value: '' } });
+        await failActiveRun();
+        expect(input).toHaveValue('');
+
+        rerender(slideB);
+        rerender(slideA);
+        expect(screen.getByLabelText('ask-input')).toHaveValue('');
+      },
+    );
+
+    it('does not revive a failed draft after an in-flight edit, revisit, and deliberate clear', async () => {
+      const slideA = listenAsk({ elementBid: 'element-a' });
+      const slideB = listenAsk({ elementBid: 'element-b' });
+      const { rerender } = render(slideA);
+      await sendQuestion('Question for A');
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Edited while waiting' },
+      });
+      await failActiveRun();
+      expect(screen.getByLabelText('ask-input')).toHaveValue(
+        'Edited while waiting',
+      );
+
+      rerender(slideB);
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue(
+        'Edited while waiting',
+      );
+
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: '' },
+      });
+      rerender(slideB);
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue('');
+    });
+
     it('defers failed text and images when the learner types on B and returns to A before failure', async () => {
       const url =
         '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
@@ -2289,6 +2335,69 @@ describe('AskBlock', () => {
       expect(
         screen.getByRole('img', { name: 'uploaded image' }),
       ).toHaveAttribute('data-src', url);
+    });
+
+    it('preserves a failed slide A question and image when the learner types and sends on B before failure', async () => {
+      const url =
+        '/api/storage/courses/learner-images/' + 'a'.repeat(32) + '.png';
+      mockUploadLearnerImage.mockResolvedValueOnce(url);
+      const slideA = listenAsk({ elementBid: 'element-a' });
+      const slideB = listenAsk({ elementBid: 'element-b' });
+      const { container, rerender } = render(slideA);
+      fireEvent.change(container.querySelector('input[type=file]')!, {
+        target: {
+          files: [new File(['image'], 'slide-a.png', { type: 'image/png' })],
+        },
+      });
+      await screen.findByRole('img', { name: 'uploaded image' });
+      await sendQuestion('Question for A');
+
+      rerender(slideB);
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Question for B' },
+      });
+      await failActiveRun();
+      expect(screen.getByLabelText('ask-input')).toHaveValue('Question for B');
+      expect(
+        screen.queryByRole('img', { name: 'uploaded image' }),
+      ).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'send' }));
+      await waitFor(() => expect(mockGetRunMessage).toHaveBeenCalledTimes(2));
+      expect(mockGetRunMessage.mock.calls[1]?.[3]).toMatchObject({
+        input: 'Question for B',
+        reload_element_bid: 'element-b',
+      });
+      await act(async () => {
+        await activeRun?.onMessage({
+          type: SSE_OUTPUT_TYPE.TEXT_END,
+          is_terminal: true,
+        });
+      });
+      expect(screen.getByLabelText('ask-input')).toHaveValue('');
+
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue('Question for A');
+      expect(
+        screen.getByRole('img', { name: 'uploaded image' }),
+      ).toHaveAttribute('data-src', url);
+    });
+
+    it('does not revive a failed slide A draft edited on A before leaving to B', async () => {
+      const slideA = listenAsk({ elementBid: 'element-a' });
+      const slideB = listenAsk({ elementBid: 'element-b' });
+      const { rerender } = render(slideA);
+      await sendQuestion('Question for A');
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: 'Edited on A' },
+      });
+      fireEvent.change(screen.getByLabelText('ask-input'), {
+        target: { value: '' },
+      });
+      rerender(slideB);
+      await failActiveRun();
+      rerender(slideA);
+      expect(screen.getByLabelText('ask-input')).toHaveValue('');
     });
 
     it.each([

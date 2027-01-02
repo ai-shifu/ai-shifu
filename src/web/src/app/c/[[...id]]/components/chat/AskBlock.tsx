@@ -152,6 +152,7 @@ export default function AskBlock({
     !readonlyHistory;
   const [inputValue, setInputValue] = useState('');
   const draftEditRevision = useRef(0);
+  const targetDraftEditRevisionsRef = useRef(new Map<string, number>());
   const restoredFailedDraftRef = useRef(false);
   const failedDraftsRef = useRef(
     new Map<string, { text: string; images: string[] }>(),
@@ -429,6 +430,8 @@ export default function AskBlock({
     // If it fails, rollback can save the new question instead.
     failedDraftsRef.current.delete(askTargetKey);
     const submittedAtRevision = draftEditRevision.current;
+    const submittedAtTargetRevision =
+      targetDraftEditRevisionsRef.current.get(askTargetKey) ?? 0;
     setInputValue('');
     restoredFailedDraftRef.current = false;
     const submittedImages = attachedImages;
@@ -471,11 +474,22 @@ export default function AskBlock({
         return next;
       });
       const failedText = splitLearnerImages(question).text;
-      // A late failure must respect edits, including an intentional clear
-      // or a draft typed on another slide before returning to this one.
+      const editedTargetAfterSend =
+        (targetDraftEditRevisionsRef.current.get(askTargetKey) ?? 0) !==
+        submittedAtTargetRevision;
+      // An edit or intentional clear on the submitted target after send
+      // supersedes the failed question so revisiting with an empty composer
+      // cannot restore it.
+      if (editedTargetAfterSend) {
+        return;
+      }
+      const editedComposerAfterSend =
+        draftEditRevision.current !== submittedAtRevision;
+      // Leaving the target or typing on another slide defers the failed draft
+      // instead of overwriting whatever is currently in the shared composer.
       if (
         liveAskTargetKeyRef.current !== askTargetKey ||
-        draftEditRevision.current !== submittedAtRevision
+        editedComposerAfterSend
       ) {
         failedDraftsRef.current.set(askTargetKey, {
           text: failedText,
@@ -671,6 +685,11 @@ export default function AskBlock({
       pendingSubmissionMethodRef.current = 'button';
       if (isLive) liveVoice?.stopMicrophone();
       draftEditRevision.current += 1;
+      const currentTargetKey = liveAskTargetKeyRef.current;
+      targetDraftEditRevisionsRef.current.set(
+        currentTargetKey,
+        (targetDraftEditRevisionsRef.current.get(currentTargetKey) ?? 0) + 1,
+      );
       restoredFailedDraftRef.current = false;
       setInputValue(e.target.value);
     },
