@@ -345,6 +345,26 @@ describe('UserCreditGrantDialog', () => {
     expect(screen.queryByText('10,000')).not.toBeInTheDocument();
   });
 
+  test('keeps the credit amount to two decimals while typing', () => {
+    render(
+      <UserCreditGrantDialog
+        open
+        user={baseUser}
+        onOpenChange={jest.fn()}
+        onGranted={jest.fn()}
+      />,
+    );
+
+    const amountInput = screen.getByPlaceholderText(
+      'module.operationsUser.grantDialog.placeholders.amount',
+    );
+    fireEvent.change(amountInput, { target: { value: '1.005' } });
+    expect(amountInput).toHaveValue('1.00');
+
+    fireEvent.change(amountInput, { target: { value: '12.5' } });
+    expect(amountInput).toHaveValue('12.5');
+  });
+
   test('submits a confirmed grant and reports success', async () => {
     const handleGranted = jest.fn();
     const handleOpenChange = jest.fn();

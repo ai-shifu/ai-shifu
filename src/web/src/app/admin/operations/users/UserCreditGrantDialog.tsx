@@ -162,13 +162,16 @@ const validatePositiveAmount = (value: string): boolean => {
   return Number.isFinite(parsed) && parsed > 0;
 };
 
+// Credits are kept to two decimals; the server rejects finer amounts.
+const CREDIT_AMOUNT_DECIMALS = 2;
+
 const sanitizePositiveDecimalInput = (value: string): string => {
   const sanitized = value.replace(/[^\d.]/g, '');
   const [integerPart, ...decimalParts] = sanitized.split('.');
   if (decimalParts.length === 0) {
     return sanitized;
   }
-  return `${integerPart}.${decimalParts.join('')}`;
+  return `${integerPart}.${decimalParts.join('').slice(0, CREDIT_AMOUNT_DECIMALS)}`;
 };
 
 const validatePositiveIntegerAmount = (value: string): boolean => {
