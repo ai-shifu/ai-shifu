@@ -113,16 +113,33 @@ beforeEach(() => {
 
 afterEach(() => jest.restoreAllMocks());
 
-async function startSpeech() {
+async function startSpeech(amplitude = 1500) {
   await act(async () => {
     const mic = screen.getByRole('button', { name: micName });
     fireEvent.click(mic);
     fireEvent.click(mic);
   });
   expect(screen.queryByRole('button', { name: sendName })).toBeNull();
-  const pcm = new Int16Array(16000).fill(1500).buffer;
+  const pcm = new Int16Array(16000).fill(amplitude).buffer;
   act(() => frame(pcm));
 }
+
+// Adjacent PCM16 samples on either side of the dictation threshold (0.003).
+it.each([
+  [98, 0],
+  [99, 1],
+])('uses raw audio for dictation at amplitude %i', async (amplitude, calls) => {
+  jest.mocked(transcribeInput).mockResolvedValue({ text: 'spoken' });
+  render(<EditableAnswer />);
+  const draft = screen.getByRole<HTMLTextAreaElement>('textbox');
+  draft.select();
+  await startSpeech(amplitude);
+  await act(async () =>
+    fireEvent.click(screen.getByRole('button', { name: stopName })),
+  );
+  expect(transcribeInput).toHaveBeenCalledTimes(calls);
+  expect(draft).toHaveValue(calls ? 'spoken' : 'private draft');
+});
 
 it.each(['read', 'listen'] as const)(
   'tracks one guest activation before permission and one allowlisted %s result when tracking throws',

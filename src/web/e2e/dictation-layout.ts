@@ -103,7 +103,9 @@ export async function checkDictationLayout<T extends Composer>(
   await expect(controls.getByRole('button')).toHaveCount(2);
   const left = (await cancel.boundingBox())!;
   const right = (await stop.boundingBox())!;
-  const wave = (await controls.locator(':scope > svg').boundingBox())!;
+  const waveform = controls.locator('[data-audio-waveform]');
+  await expect(waveform).toBeVisible();
+  const wave = (await waveform.boundingBox())!;
   expect(left.y + left.height / 2).toBe(line.y + line.height / 2);
   expect(right.y).toBe(left.y);
   expect(wave.width).toBeGreaterThanOrEqual(right.x - left.x - left.width - 12);
@@ -116,7 +118,7 @@ export async function checkDictationLayout<T extends Composer>(
   await mic.click();
   await expect(stop).toBeEnabled();
   expect(await measure()).toEqual(line);
-  const meter = controls.locator(':scope > svg > path');
+  const meter = waveform.locator('path');
   const initial = await meter.getAttribute('d');
   await expect.poll(() => meter.getAttribute('d')).not.toBe(initial);
   // Supply at least the minimum 250 ms of synthetic speech.
@@ -125,6 +127,7 @@ export async function checkDictationLayout<T extends Composer>(
   await expect(
     page.getByRole('status').filter({ hasText: 'Transcribing' }),
   ).toBeAttached();
+  await expect(waveform).toHaveCount(0);
   expect(await measure()).toEqual(line);
   expect(await edges()).toEqual(preparing);
   const shifted = await layout.evaluate(view => view.finish());

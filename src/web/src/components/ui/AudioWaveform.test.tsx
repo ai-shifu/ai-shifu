@@ -1,17 +1,21 @@
 import { render } from '@testing-library/react';
-import {
-  appendMicrophoneLevel,
-  MicrophoneWaveform,
-} from './MicrophoneWaveform';
+import { AudioWaveform } from './AudioWaveform';
 
-it('keeps bounded display levels and returns the unscaled PCM amplitude', () => {
-  const levels: number[] = [];
-  const frame = new Int16Array([-16384, 16384]).buffer;
-  expect(appendMicrophoneLevel(levels, frame)).toBe(0.5);
-  expect(levels).toEqual([1]);
-  for (let i = 0; i < 64; i++)
-    appendMicrophoneLevel(levels, new ArrayBuffer(2));
-  expect(levels).toEqual(Array(64).fill(0));
+it('scales quiet levels for display without changing the source levels', () => {
+  const levels = { current: [0, 1 / 24, 1] as const };
+  const { container } = render(
+    <AudioWaveform
+      levels={levels}
+      className='level'
+    />,
+  );
+  const path = container.querySelector('path')!.getAttribute('d')!;
+  const heights = [...path.matchAll(/v([\d.]+)/g)].map(match =>
+    Number(match[1]),
+  );
+  expect(heights).toHaveLength(64);
+  expect(heights.slice(-3)).toEqual([2, 15, 28]);
+  expect(levels.current).toEqual([0, 1 / 24, 1]);
 });
 
 it('stops the animation for reduced motion and releases it on unmount', () => {
@@ -29,7 +33,7 @@ it('stops the animation for reduced motion and releases it on unmount', () => {
     .mockImplementation(() => {});
   try {
     const { container, unmount } = render(
-      <MicrophoneWaveform
+      <AudioWaveform
         className='level'
         levels={{ current: [1] }}
       />,

@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { appendMicrophoneLevel } from '@/components/MicrophoneWaveform';
+import { appendPcm16Level } from '@/lib/audio-levels';
 import { transcribeInput, type DictationTarget } from '@/api/learning';
 import { LiveVoiceAskAudio } from '@/components/live-ask/live-voice-ask-audio';
 import { useExclusiveAudio } from '@/hooks/use-exclusive-audio';
@@ -272,7 +272,7 @@ export function useDictation({
       if (frame.byteLength > remaining) frame = frame.slice(0, remaining);
       parts.push(frame);
       bytes += frame.byteLength;
-      if (appendMicrophoneLevel(levels.current, frame) > 0.003) voiced = true;
+      if (appendPcm16Level(levels.current, frame) > 0.003) voiced = true;
       if (bytes >= MAX_PCM_BYTES) void finish();
     };
     const abort = () => end('cancelled');

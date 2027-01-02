@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { Loader2, Mic, Square, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { MicrophoneWaveform } from '@/components/MicrophoneWaveform';
+import { AudioWaveform } from '@/components/ui/AudioWaveform';
 import type { useDictation } from './use-dictation';
 import styles from './DictationBar.module.scss';
 
@@ -100,7 +100,7 @@ export function DictationBar({ dictation }: { dictation: Dictation }) {
         />
       </button>
       {recording ? (
-        <MicrophoneWaveform
+        <AudioWaveform
           levels={levels}
           className={styles.wave}
         />
