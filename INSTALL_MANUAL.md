@@ -481,6 +481,32 @@ lefthook install
 python scripts/check_dev_tools.py
 ```
 
+## Course dictation
+
+Leave `DICTATION_MODEL_ID` empty to disable voice input. To enable it, set
+one transcription model for the site in `docker/.env` (Compose) or
+`src/api/.env` (manual installation). The browser needs a secure context
+(HTTPS or localhost).
+
+For Alibaba Cloud, set `DASHSCOPE_API_KEY`. Dictation defaults to the Beijing
+shared endpoint and reuses [`DASHSCOPE_API_BASE`](docs/references/course-dictation.md#dashscope)
+when configured.
+
+```dotenv
+DICTATION_MODEL_ID=dashscope/qwen-audio-4-asr
+```
+
+For a [compatible LiteLLM transcription provider](docs/references/course-dictation.md),
+use its API key, for example `OPENAI_API_KEY` for OpenAI.
+
+```dotenv
+DICTATION_MODEL_ID=openai/gpt-transcribe
+```
+
+Restart API workers or recreate Compose containers. Dictation is available
+in written follow-ups and editable lesson answers across all courses without
+republishing. Recordings go to the provider and may incur charges.
+
 ## Upgrading to numbered models
 
 This applies to latest-image, pinned-release, development Compose and manual installations.

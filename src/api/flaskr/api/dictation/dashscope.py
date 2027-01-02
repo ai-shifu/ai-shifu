@@ -1,0 +1,104 @@
+"""Transcribe WAV recordings through the native DashScope speech API."""
+
+import base64
+import re
+from urllib.parse import urlsplit
+
+import httpx
+from litellm.llms.dashscope.common_utils import (
+    DASHSCOPE_DEFAULT_ORIGIN,
+    DASHSCOPE_MULTIMODAL_GENERATION_PATH,
+    resolve_dashscope_endpoints,
+)
+
+from flaskr.common.llm_routing import config_value
+
+from .contracts import (
+    ConfigReader,
+    Transcriber,
+    TranscriptionError,
+)
+from .http import deadline_transcriber, private_http_exchange, status_category
+
+_DNS_LABEL = r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
+_WORKSPACE_HOST = re.compile(rf"{_DNS_LABEL}\.{_DNS_LABEL}\.maas\.aliyuncs\.com")
+
+
+def _speech_url(base: str) -> str | None:
+    # Use the same origin rules as text. A custom text proxy is not
+    # automatically trusted to receive learner recordings.
+    endpoints = resolve_dashscope_endpoints(base or DASHSCOPE_DEFAULT_ORIGIN)
+    if endpoints is None or not base.isprintable():
+        return None
+    origin = urlsplit(endpoints.origin)
+    host = origin.hostname or ""
+    if origin.scheme != "https" or origin.netloc.lower() not in {host, f"{host}:443"}:
+        return None
+    if host.endswith(".maas.aliyuncs.com") and not _WORKSPACE_HOST.fullmatch(host):
+        return None
+    return endpoints.origin + DASHSCOPE_MULTIMODAL_GENERATION_PATH
+
+
+def bind_dashscope(read: ConfigReader, model: str) -> Transcriber | None:
+    """Bind the native speech path to the deployment's DashScope host."""
+    try:
+        key = config_value("DASHSCOPE_API_KEY", read)
+        url = _speech_url(config_value("DASHSCOPE_API_BASE", read))
+    except ValueError:
+        # Malformed URLs, including legacy QWEN_API_URL, only disable dictation.
+        return None
+    if not re.fullmatch(r"[!-~]+", key) or url is None:
+        return None
+
+    async def exchange(wav: bytes, io_timeout: float) -> str | TranscriptionError:
+        data = "data:audio/wav;base64," + base64.b64encode(wav).decode("ascii")
+        audio = {"type": "input_audio", "input_audio": {"data": data}}
+        try:
+            async with httpx.AsyncClient(follow_redirects=False) as client:
+                with private_http_exchange():
+                    response = await client.post(
+                        url,
+                        headers={
+                            "Authorization": f"Bearer {key}",
+                            "X-DashScope-SSE": "disable",
+                        },
+                        json={
+                            "model": model,
+                            "input": {
+                                "messages": [{"role": "user", "content": [audio]}]
+                            },
+                            "parameters": {"format": "wav", "sample_rate": "16000"},
+                        },
+                        timeout=io_timeout,
+                    )
+        except httpx.TimeoutException:
+            return TranscriptionError("timeout")
+        except httpx.TransportError:
+            return TranscriptionError("connection")
+        except httpx.DecodingError:
+            return TranscriptionError("invalid_response")
+        except Exception:
+            return TranscriptionError("unknown")
+
+        try:
+            body = response.json()
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
+            body = {}
+        if not response.is_success:
+            if (
+                response.status_code == 400
+                and body.get("code") == "CLIENT_ERROR"
+                and body.get("message") == "ASR_RESPONSE_HAVE_NO_WORDS"
+            ):
+                return ""
+            return TranscriptionError(status_category(response.status_code))
+
+        # Qwen Audio 4 returns the complete transcript at the top level.
+        output = body.get("output", body)
+        if isinstance(output, dict) and isinstance(text := output.get("text"), str):
+            return text
+        return TranscriptionError("invalid_response")
+
+    return deadline_transcriber(exchange)

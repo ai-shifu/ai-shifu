@@ -1,6 +1,7 @@
 """Expose HTTP routes for LLM routing."""
 
 from flask import Flask, Response
+from flaskr.api.dictation import register_dictation
 from flaskr.api.llm import (
     get_ask_models,
     get_course_model_options,
@@ -13,6 +14,7 @@ from flaskr.service.llm.dtos import AskModelOptionDTO
 def register_llm_routes(app: Flask, path_prefix: str = "/api/llm") -> Flask:
     """Register LLM routes."""
     app.logger.info("register llm routes %s", path_prefix)
+    register_dictation(app)
 
     @app.route(path_prefix + "/model-list", methods=["GET"])
     def model_list_api() -> Response:

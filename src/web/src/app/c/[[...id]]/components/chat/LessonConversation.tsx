@@ -38,6 +38,7 @@ import useLessonConversation, {
 } from './use-lesson-conversation';
 import type { ChatContentItem } from './use-lesson-conversation';
 import AskBlock from './AskBlock';
+import { DictationAvailability } from '@/components/dictation/dictation-availability';
 import MobileInteractionBlock from './MobileInteractionBlock';
 import ContentBlock from './ContentBlock';
 import ListenModeSlideRenderer from './ListenModeSlideRenderer';
@@ -89,6 +90,7 @@ import {
   resolveCourseCreditInsufficientAudience,
 } from '@/lib/credit-insufficient-toast';
 import { Button } from '@/components/ui/Button';
+import { isInCurrentReadBlock } from './read-mode-items';
 import { shouldHideReadModeContentForLoading } from './read-mode-render-state';
 import {
   projectListenModeItems,
@@ -833,6 +835,13 @@ export const LessonConversation = ({
   const renderedReadModeItems = isPreparingLessonPdf
     ? readModeItems
     : visibleReadModeItems;
+  const lastReadLessonItem = readModeItems
+    .filter(
+      item =>
+        item.type === ChatContentItemType.INTERACTION ||
+        item.type === ChatContentItemType.CONTENT,
+    )
+    .at(-1);
 
   useEffect(() => {
     onLessonPdfActionChange?.(
@@ -1445,7 +1454,7 @@ export const LessonConversation = ({
         </div>
       </div>
     ) : null;
-  return (
+  const conversation = (
     <div
       data-lesson-print-content='true'
       className={containerClassName}
@@ -1813,6 +1822,13 @@ export const LessonConversation = ({
                       */}
                       <ContentBlock
                         learnerImagesEnabled
+                        answerCourseId={shifuBid}
+                        answerLessonId={
+                          !isOutputInProgress &&
+                          isInCurrentReadBlock(item, lastReadLessonItem)
+                            ? lessonId
+                            : undefined
+                        }
                         previewMode={previewMode}
                         item={item}
                         contentLanguage={contentLanguage}
@@ -1993,6 +2009,21 @@ export const LessonConversation = ({
         </DialogContent>
       </Dialog>
     </div>
+  );
+  return (
+    <DictationAvailability
+      enabled={
+        isLoading ||
+        isPreparingLessonPdf ||
+        isClassroomMode ||
+        (liveVoiceAsk.state && liveVoiceAsk.state !== 'ended') ||
+        liveVoiceAsk.microphonePending
+          ? false
+          : undefined
+      }
+    >
+      {conversation}
+    </DictationAvailability>
   );
 };
 

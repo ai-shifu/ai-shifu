@@ -48,6 +48,16 @@ jest.mock('@/lib/sse-client', () => ({
   onSseJson: jest.fn(),
 }));
 
+jest.mock('@/store/use-user-store', () => {
+  const state = { userInfo: null };
+  return {
+    useUserStore: Object.assign(
+      (selector: (state: { userInfo: null }) => unknown) => selector(state),
+      { getState: () => state },
+    ),
+  };
+});
+
 jest.mock('@/store/use-course-store', () => ({
   useCourseStore: jest.fn(() => ''),
 }));
@@ -70,13 +80,13 @@ jest.mock('markdown-flow-ui/renderer', () => ({
   },
   MarkdownFlowInput: ({
     value,
-    onChange,
+    onValueChange,
     onSend,
     showImageInput,
     imageInput,
   }: {
     value?: string;
-    onChange?: (event: React.ChangeEvent<HTMLTextAreaElement>) => void;
+    onValueChange?: (value: string) => void;
     onSend?: () => void;
     showImageInput?: boolean;
     imageInput?: ImageInputOptions;
@@ -101,7 +111,7 @@ jest.mock('markdown-flow-ui/renderer', () => ({
       <textarea
         data-testid='ask-input'
         value={value as string}
-        onChange={onChange}
+        onChange={event => onValueChange?.(event.target.value)}
       />
       <button
         type='button'

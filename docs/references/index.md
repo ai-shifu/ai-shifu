@@ -6,6 +6,7 @@ Evergreen repository references and operational guides live here.
 
 - [Architecture Boundaries](../references/architecture-boundaries.md)
 - [Ask Classroom Context](../references/ask-classroom-context.md)
+- [Course dictation operations](../references/course-dictation.md)
 - [Retired explicit course references](../references/course-memory-references.md)
 - [System and course variable isolation](../references/course-variable-scopes.md)
 - [Production Docker base images](../references/docker-base-images.md)

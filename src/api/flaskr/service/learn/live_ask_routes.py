@@ -13,7 +13,6 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from threading import Lock, Thread
 from typing import TYPE_CHECKING
-from urllib.parse import urlsplit, urlunsplit
 
 from flask import Flask, Response, request
 from flaskr.api.langfuse import get_request_id
@@ -36,7 +35,6 @@ from flaskr.service.learn.agent.lesson_source import resolve_lesson_source
 from flaskr.service.learn.ask.context import (
     build_ask_conversation_context,
 )
-from flaskr.service.learn.exceptions import PaidError
 from flaskr.service.learn.gemini_live_token import (
     GEMINI_LIVE_CONSTRAINED_ENDPOINT,
     GEMINI_LIVE_TOKEN_CONNECT_SECONDS,
@@ -49,7 +47,15 @@ from flaskr.service.learn.gemini_live_token import (
     build_gemini_live_history_message,
     mint_gemini_live_ephemeral_token,
 )
-from flaskr.service.learn.lesson_access import require_requested_lesson_access
+from flaskr.service.learn.lesson_request import (
+    request_user_bid as _request_user_bid,
+)
+from flaskr.service.learn.lesson_request import (
+    require_allowed_origin as _require_allowed_origin,
+)
+from flaskr.service.learn.lesson_request import (
+    require_course_access as _require_course_access,
+)
 from flaskr.service.learn.live_ask_admission import (
     AdmissionRequest,
     AdmissionResult,
@@ -110,7 +116,7 @@ from flaskr.service.learn.utils_v2 import get_ask_info_v2
 from flaskr.service.order.consts import LEARN_STATUS_RESET
 from flaskr.service.shifu.api import get_effective_ask_provider_config
 from flaskr.service.shifu.consts import ASK_MODE_DISABLE
-from flaskr.service.user.api import is_allowed_oauth_origin, load_user_aggregate
+from flaskr.service.user.api import load_user_aggregate
 from flaskr.util.datetime import to_utc_iso
 from flaskr.util.prompt_loader import load_prompt_template
 from flaskr.util.uuid import generate_id
@@ -147,76 +153,6 @@ def _validate_token_deadlines(
         seconds=GEMINI_LIVE_TOKEN_CONNECT_SECONDS
     ):
         raise GeminiLiveTokenError(_ERROR_DEADLINE_MISMATCH)
-
-
-def _request_user_bid() -> str:
-    user = getattr(request, "user", None)
-    return str(getattr(user, "user_id", "") or "").strip()
-
-
-def _normalize_origin(value: object) -> str:
-    raw = str(value or "").strip().rstrip("/")
-    try:
-        parsed = urlsplit(raw)
-        if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.netloc
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.path not in {"", "/"}
-            or parsed.query
-            or parsed.fragment
-        ):
-            return ""
-        return urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
-    except ValueError:
-        return ""
-
-
-def _request_transport_origin() -> str:
-    forwarded_proto = (
-        str(request.headers.get("X-Forwarded-Proto") or request.scheme or "")
-        .split(",", 1)[0]
-        .strip()
-    )
-    return _normalize_origin(f"{forwarded_proto}://{str(request.host or '').strip()}")
-
-
-def _require_allowed_origin(app: Flask) -> str:
-    origin = _normalize_origin(request.headers.get("Origin"))
-    if not origin:
-        raise_param_error("origin")
-    if origin == _request_transport_origin() or is_allowed_oauth_origin(app, origin):
-        return origin
-    if str(app.config.get("ENV", "production") or "").lower() == "development":
-        parsed = urlsplit(origin)
-        if parsed.hostname in {"localhost", "127.0.0.1", "[::1]", "::1"}:
-            return origin
-    raise_param_error("origin")
-    return origin
-
-
-def _require_course_access(
-    app: Flask,
-    *,
-    shifu_bid: str,
-    outline_bid: str,
-    user_bid: str,
-    preview_mode: bool,
-) -> None:
-    if preview_mode:
-        require_shifu_preview_permission(app, user_bid, shifu_bid)
-    try:
-        require_requested_lesson_access(
-            app,
-            user_bid=user_bid,
-            shifu_bid=shifu_bid,
-            outline_bid=outline_bid,
-            preview_mode=preview_mode,
-        )
-    except PaidError:
-        # PaidError carries the message key; Live answers with the localized text.
-        raise_error("server.order.courseNotPaid")
 
 
 def _load_anchor(

@@ -91,6 +91,18 @@ const identifyState = {
   queuedCalls: [] as QueuedUmamiCall[],
 };
 
+const identityReplacementListeners = new Set<() => void>();
+
+/** Lets active workflows settle while the previous analytics identity still owns their events. */
+export const subscribeToTrackingIdentityReplacement = (
+  listener: () => void,
+): (() => void) => {
+  identityReplacementListeners.add(listener);
+  return () => {
+    identityReplacementListeners.delete(listener);
+  };
+};
+
 const trackingResumeListeners = new Set<() => void>();
 
 /**
@@ -563,6 +575,20 @@ export const identifyUmamiUser = (userInfo?: UmamiUserInfo | null) => {
   const isReplacementIdentity = identifyState.prevSnapshot !== '';
   const isResumingTracking =
     !identifyState.analyticsEnabled && analyticsEnabled;
+
+  if (
+    isReplacementIdentity &&
+    identifyState.prevSnapshot !==
+      buildUserSnapshot(userId, identifyState.analyticsEnabled)
+  ) {
+    identityReplacementListeners.forEach(listener => {
+      try {
+        listener();
+      } catch {
+        // Tracking lifecycle listeners must not interrupt authentication.
+      }
+    });
+  }
 
   if (!analyticsEnabled || !identifyState.analyticsEnabled) {
     // Exclusion applies to bootstrap calls too. Neither pending calls nor

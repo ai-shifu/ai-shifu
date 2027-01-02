@@ -5,11 +5,9 @@ import {
 export type { LiveAskCapacityScope } from './live-voice-capacity-scopes';
 import request from '@/lib/request';
 
-// Preserve deployed API and worklet URLs for mixed-version sessions.
+// Preserve the deployed API URL for mixed-version sessions.
 export const ASK_MODEL_CATALOG_API_PATH =
   '/api/llm/follow-up-model-list' as const;
-export const LIVE_ASK_AUDIO_WORKLET_PATH =
-  '/worklets/live-follow-up-audio.js' as const;
 export const GEMINI_LIVE_INPUT_MIME_TYPE = 'audio/pcm;rate=16000' as const;
 export const LIVE_ASK_CAPACITY_ERROR_CODE = 4018;
 

@@ -1,6 +1,17 @@
 import { ChatContentItemType, type ChatContentItem } from '@/types/chat-ui';
 import type { AskMessage } from './ask-state';
 
+export const isInCurrentReadBlock = (
+  item: ChatContentItem,
+  latest: ChatContentItem | undefined,
+) => {
+  if (!latest) return false;
+  // Older lesson histories can lack block IDs. Keep those elements separate.
+  return item.generated_block_bid && latest.generated_block_bid
+    ? item.generated_block_bid === latest.generated_block_bid
+    : item.element_bid === latest.element_bid;
+};
+
 export const normalizeReadModeDisplayItem = (item: ChatContentItem) => {
   if (item.shouldRenderAsHistoryInReadMode !== true) {
     return item;

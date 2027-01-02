@@ -23,6 +23,8 @@ type LiveVoiceInputProps = LiveVoiceControlsProps & {
   onChange: React.ChangeEventHandler<HTMLTextAreaElement>;
   onSend: (method: 'keyboard' | 'button') => void;
   mobile: boolean;
+  dictateButton?: React.ReactNode;
+  fieldRef?: React.Ref<HTMLTextAreaElement>;
 };
 
 const breathAt = (now: number, periodMs: number) =>
@@ -81,6 +83,8 @@ export const LiveVoiceAskInput = ({
   onChange,
   onSend,
   mobile,
+  dictateButton,
+  fieldRef,
 }: LiveVoiceInputProps) => {
   const { t } = useTranslation();
   const ownsTarget = controller.anchorElementBid === target.anchorElementBid;
@@ -136,6 +140,7 @@ export const LiveVoiceAskInput = ({
         />
       )}
       <Textarea
+        ref={fieldRef}
         minRows={1}
         disabled={!ready}
         aria-label={t('module.chat.liveVoicePlaceholder')}
@@ -157,6 +162,7 @@ export const LiveVoiceAskInput = ({
           if (canSend) onSend('keyboard');
         }}
       />
+      {dictateButton}
       {action === 'stop' && (
         <button
           type='button'

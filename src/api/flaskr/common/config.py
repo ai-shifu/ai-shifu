@@ -652,8 +652,9 @@ Default: "phone".""",
         name="DASHSCOPE_API_BASE",
         default="",
         description=(
-            "Optional DashScope API base URL; blank uses "
-            "https://dashscope.aliyuncs.com/compatible-mode/v1."
+            "Optional DashScope API base URL. Text defaults to "
+            "https://dashscope.aliyuncs.com/compatible-mode/v1. "
+            "Dictation uses the same Alibaba Cloud host with the native speech path."
         ),
         group="llm",
     ),
@@ -919,6 +920,12 @@ Default: "phone".""",
         ),
         group="llm",
         required=False,
+    ),
+    "DICTATION_MODEL_ID": EnvVar(
+        name="DICTATION_MODEL_ID",
+        default="",
+        description="Site transcription model (provider/model). Leave blank to disable dictation.",
+        group="dictation",
     ),
     "LLM_MODEL_1_NAME": EnvVar(
         name="LLM_MODEL_1_NAME",

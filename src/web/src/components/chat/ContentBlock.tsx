@@ -25,6 +25,7 @@ import {
 } from '@/lib/system-interaction';
 import { CHAT_TYPEWRITER_SPEED_MS } from '@/constants/ui-constants';
 import { resolveMarkdownFlowLocale } from '@/lib/markdown-flow-locale';
+import { DictationInputAction } from '@/components/dictation/DictationInputAction';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,
@@ -47,6 +48,8 @@ interface ContentBlockProps {
   showAudioAction?: boolean;
   printMode?: boolean;
   learnerImagesEnabled?: boolean;
+  answerCourseId?: string;
+  answerLessonId?: string;
   previewMode?: boolean;
   onTypeFinished?: (blockBid: string, content: string) => void;
   enableStreamingTypewriter?: boolean;
@@ -71,6 +74,8 @@ const ContentBlock = memo(
     showAudioAction = true,
     printMode = false,
     learnerImagesEnabled = false,
+    answerCourseId,
+    answerLessonId,
     previewMode = true,
     onTypeFinished,
     enableStreamingTypewriter = false,
@@ -127,8 +132,7 @@ const ContentBlock = memo(
         ? false
         : item.readonly;
     const resolvedUserInput = isPayInteraction ? '' : savedInput.text;
-    const acceptsImages =
-      learnerImagesEnabled &&
+    const editableAnswer =
       item.type === ChatContentItemType.INTERACTION &&
       !resolvedReadonly &&
       !isSystemInteractionContent(item.content);
@@ -205,7 +209,28 @@ const ContentBlock = memo(
           interactionDefaultValueOptions={
             lessonFeedbackInteractionDefaultValueOptions
           }
-          showImageInput={acceptsImages}
+          showImageInput={learnerImagesEnabled && editableAnswer}
+          renderInputActions={
+            editableAnswer &&
+            !isLessonFeedbackInteraction &&
+            !item.user_input?.trim() &&
+            answerCourseId &&
+            answerLessonId &&
+            blockBid
+              ? input => (
+                  <DictationInputAction
+                    {...input}
+                    mode='read'
+                    target={{
+                      shifuBid: answerCourseId,
+                      outlineBid: answerLessonId,
+                      elementBid: blockBid,
+                      preview: previewMode,
+                    }}
+                  />
+                )
+              : undefined
+          }
           imageInput={
             learnerImagesEnabled &&
             item.type === ChatContentItemType.INTERACTION
@@ -284,6 +309,8 @@ const ContentBlock = memo(
       prevProps.playbackActive === nextProps.playbackActive &&
       prevProps.onSend === nextProps.onSend &&
       prevProps.learnerImagesEnabled === nextProps.learnerImagesEnabled &&
+      prevProps.answerCourseId === nextProps.answerCourseId &&
+      prevProps.answerLessonId === nextProps.answerLessonId &&
       prevProps.previewMode === nextProps.previewMode &&
       prevProps.onPlaceholderAccepted === nextProps.onPlaceholderAccepted &&
       prevProps.onClickCustomButtonAfterContent ===

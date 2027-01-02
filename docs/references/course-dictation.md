@@ -1,0 +1,89 @@
+# Course dictation operations
+
+Follow the [installation steps](../../INSTALL_MANUAL.md#course-dictation).
+One model enables dictation across the site. Existing, new and imported courses
+pick it up on the next load after the API restart. A written follow-up must
+already be allowed. Editable lesson answers keep their own permissions even
+when follow-ups are disabled. Preview uses the normal preview permissions.
+
+A blank model leaves typing unchanged. The course response reports local
+model availability. Displaying the microphone makes no network probes.
+Before each provider call the API checks the learner's current lesson access,
+including purchase and draft preview permissions. An authorized learner can
+transcribe without an active question, even from an outdated page. Only
+submission checks which answer or follow-up the learner can send.
+
+## Selecting a provider
+
+Use one completed-recording HTTP transcription model. A chat-compatible
+endpoint alone does not establish transcription support. Local checks do
+not call the vendor or verify model access.
+
+| Example model ID | Credential and endpoint |
+| --- | --- |
+| `dashscope/qwen-audio-4-asr` | `DASHSCOPE_API_KEY` and optional [`DASHSCOPE_API_BASE`](#dashscope) |
+| `openai/gpt-transcribe` | `OPENAI_API_KEY` and optional shared `OPENAI_BASE_URL` supporting multipart WAV at `/audio/transcriptions` |
+| `azure/<deployment>` | `AZURE_API_KEY`, `AZURE_API_BASE` and `AZURE_API_VERSION` |
+| `gemini/gemini-3.5-transcribe` | `GEMINI_API_KEY` or `GOOGLE_API_KEY` |
+| `groq/whisper-large-v3` | `GROQ_API_KEY` |
+| `deepgram/nova-3` | `DEEPGRAM_API_KEY` |
+| `mistral/voxtral-mini-latest` | `MISTRAL_API_KEY` |
+| `elevenlabs/scribe_v1` | `ELEVENLABS_API_KEY` |
+
+The [LiteLLM transcription](https://docs.litellm.ai/docs/audio_transcription)
+adapter uses the installed version's provider routing, HTTP transformations
+and SDK transport. It requires an HTTPS endpoint, API-key authentication
+and a single request. Streaming, polling jobs, gRPC and cloud identity flows
+are outside this contract. Test each deployment with its own credentials.
+
+### DashScope
+
+Prefer `dashscope/qwen-audio-4-asr` over `dashscope/qwen-audio-3.1-asr-flash`.
+In tests of several clips, wrong language selection was almost purely a Qwen
+problem. The older model returned Irish for a clear English sentence and
+Chinese for "Hmm". The newer model returned no unrelated language. It is
+billed by recording length, including silence.
+
+With only a Beijing `DASHSCOPE_API_KEY` and the model ID, dictation uses
+`https://dashscope.aliyuncs.com`. To keep a workspace endpoint or select
+another region, set `DASHSCOPE_API_BASE` to the corresponding
+[Alibaba Cloud base URL](https://help.aliyun.com/zh/model-studio/base-url),
+for example `https://<workspace-id>.cn-beijing.maas.aliyuncs.com/compatible-mode/v1`.
+This setting also applies to text models. Use a key and model available in
+that region.
+
+Dictation accepts shared and workspace HTTPS endpoints on port 443
+recognized by LiteLLM, including `/compatible-mode/v1`, `/apps/anthropic`
+and `/api/v1` bases. It keeps the host and uses the native
+[Qwen Audio speech path](https://help.aliyun.com/zh/model-studio/qwen-audio-asr-http-api).
+Unsupported addresses, including third-party text proxies, make dictation
+unavailable. Recordings never fall back to another host.
+
+## Data and limits
+
+Uploads use the standard authenticated `/api/` route. The API limits the
+multipart body to 3,905,536 bytes and marks responses `no-store`. A proxy may
+buffer a larger request before the API rejects it. No dedicated proxy route
+is needed.
+
+The browser normally confirms same-origin uploads even on mapped ports.
+For a separate learner site, or if a proxy strips browser fetch metadata
+and the public port, set `HOST_URL` to the exact learner origin including
+any non-default port.
+
+The browser records up to 120 seconds. The server sends a mono 16 kHz WAV.
+The provider's retention terms apply. Stopping inserts editable text.
+Only the ordinary submission action adds an answer or follow-up to history.
+A provider call can finish after the learner cancels the edit.
+
+Each API process admits up to eight concurrent transcriptions. When all slots
+are occupied it rejects new recordings without queuing them. The API waits
+up to 30 seconds for the provider and never retries. A timed-out call keeps
+its slot until the underlying work stops.
+A provider rejection leaves the draft editable. Dictation creates no billing
+or provider usage records. Apply any request rate policy at the shared gateway
+or provider. The application sets no hourly transcription limits.
+
+To check a deployment, dictate a short phrase using a test learner. Verify
+the draft can be edited or cancelled without creating a lesson message.
+Submitting should send the edited text once. This check can incur a provider charge.

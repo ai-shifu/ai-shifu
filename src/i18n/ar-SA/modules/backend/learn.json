@@ -13,6 +13,7 @@
     "debugServiceUnavailable": "خدمة تصحيح الأخطاء غير متاحة مؤقتًا. يُرجى المحاولة مرة أخرى لاحقًا.",
     "debugSessionExpired": "انتهت جلسة التصحيح هذه أو تغيّر النص. ابدأ التصحيح من جديد.",
     "defaultLearnerName": "المتعلم",
+    "dictationUnavailable": "الإملاء الصوتي غير متاح حاليًا. لا يزال بإمكانك الكتابة.",
     "freeTextPlaceholder": "إجابتك",
     "generatedBlockNotFound": "لم يتم العثور على الكتلة المُنشأة",
     "imageInputInvalid": "أضف حتى 4 صور JPEG أو PNG أو WebP، بحد أقصى 5 ميغابايت لكل صورة.",

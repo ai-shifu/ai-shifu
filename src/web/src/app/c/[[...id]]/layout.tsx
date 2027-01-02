@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 // import routes from './Router/index';
 // import { useRoutes } from 'react-router-dom';
 // import { ConfigProvider } from 'antd';
@@ -12,6 +12,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { useParams, useSearchParams } from 'next/navigation';
 
 import { getCourseInfo } from '@/api/course';
+import { DictationAvailability } from '@/components/dictation/dictation-availability';
 import { useTracking } from '@/hooks/use-tracking';
 import {
   EnvStoreState,
@@ -99,7 +100,7 @@ export default function ChatLayout({
   const initialStoredLearningModesRef = useRef<
     Map<string, LearningMode | null>
   >(new Map());
-  const { i18n, t } = useTranslation();
+  const { i18n } = useTranslation();
   const { trackEvent } = useTracking();
   const routeParams = useParams<{ id?: string[] }>();
   const searchParams = useSearchParams();
@@ -205,6 +206,8 @@ export default function ChatLayout({
   const listenModeParam = parseBooleanQueryParam(queryListen);
   const urlModeParam = parseLearningModeQueryParam(queryMode);
   const hasListenModeOverride = listenModeParam !== null;
+  const [dictationAvailable, setDictationAvailable] = useState(false);
+  const hideDictation = useCallback(() => setDictationAvailable(false), []);
   const courseVersion = JSON.stringify([storageCourseId, isPreviewMode]);
   const canUseClassroomModeForCourse =
     classroomAccessCourseId === storageCourseId ? canUseClassroomMode : null;
@@ -550,14 +553,13 @@ export default function ChatLayout({
             ttsEnabled: resp.course_tts_enabled ?? null,
             defaultListenModeEnabled: resp.default_listen_mode_enabled ?? null,
           });
+          setDictationAvailable(resp.dictation_available);
           setLoadedCourseVersion(courseVersion);
           updateIsCurrentUserCourseOwner(resp.course_is_owner === true);
           if (isPreviewMode) {
             setClassroomAccessCourseId(storageCourseId);
             updateCanUseClassroomMode(true);
           }
-          const titleSuffix = t('common.core.brandName');
-          document.title = `${resp.course_name} - ${titleSuffix}`;
           const metaDescription = document.querySelector(
             'meta[name="description"]',
           );
@@ -640,7 +642,6 @@ export default function ChatLayout({
     storageCourseId,
     envDataInitialized,
     setShowVip,
-    t,
     updateCourseName,
     updateCourseDescription,
     updateCourseAvatar,
@@ -679,7 +680,14 @@ export default function ChatLayout({
 
   return (
     <CourseWechatAuthorizationProvider value={wechatAuthorization}>
-      <UserProvider key={courseVersion}>{children}</UserProvider>
+      <UserProvider key={courseVersion}>
+        <DictationAvailability
+          enabled={courseSettingsMatchStorage && dictationAvailable}
+          onUnavailable={hideDictation}
+        >
+          {children}
+        </DictationAvailability>
+      </UserProvider>
     </CourseWechatAuthorizationProvider>
   );
 }

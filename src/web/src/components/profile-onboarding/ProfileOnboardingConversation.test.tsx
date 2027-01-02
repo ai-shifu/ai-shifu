@@ -56,6 +56,10 @@ const mockScrollToBottomControl = jest.fn(
   ),
 );
 
+jest.mock('@/components/dictation/DictationInputAction', () => ({
+  DictationInputAction: () => null,
+}));
+
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => key,

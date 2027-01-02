@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/Popover';
 import { lessonFeedbackInteractionDefaultValueOptions } from '@/lib/lesson-feedback-interaction-defaults';
 import { resolveInteractionSubmission } from '@/lib/interaction-user-input';
+import { DictationInputAction } from '@/components/dictation/DictationInputAction';
 import { useLearnerImages } from '@/hooks/use-learner-images';
 import {
   serializeLearnerImageSubmission,
@@ -1329,25 +1330,28 @@ const ListenModeSlideRenderer = ({
 
     return markerStepList[playbackState.currentStepIndex];
   }, [markerStepList, playbackState.currentStepIndex]);
-  const imageTarget = currentMarkerStepElement as
-    | ListenSlideElement
-    | undefined;
-  const savedImages = splitInteractionImages(
-    items.find(item => item.element_bid === imageTarget?.blockBid)?.user_input,
-  ).images;
+  // The player reports its active block directly. Playback state can reset
+  // its step index when a marker sequence is first loaded.
+  const inputTarget = markerStepList.find(
+    element => element.blockBid === currentStepBlockBid,
+  );
+  const answerItem = items.find(
+    item => item.element_bid === inputTarget?.blockBid,
+  );
+  const savedImages = splitInteractionImages(answerItem?.user_input).images;
   const { imageInput } = useLearnerImages(
-    `${lessonId}:${imageTarget?.blockBid ?? ''}`,
+    `${lessonId}:${inputTarget?.blockBid ?? ''}`,
     'answer',
     previewMode,
     savedImages,
   );
   const imagesUploading = Boolean(imageInput.uploading);
-  const acceptsImages =
-    imageTarget?.type === 'interaction' &&
-    !imageTarget.readonly &&
+  const editableAnswer =
+    inputTarget?.type === 'interaction' &&
+    !inputTarget.readonly &&
     !disableInteractionEdits &&
-    !isSystemInteractionContent(String(imageTarget.content ?? '')) &&
-    !isLessonFeedbackInteractionContent(String(imageTarget.content ?? ''));
+    !isSystemInteractionContent(String(inputTarget.content ?? '')) &&
+    !isLessonFeedbackInteractionContent(String(inputTarget.content ?? ''));
   const currentMarkerStepKey = useMemo(() => {
     const markerIdentityKey = getListenMarkerIdentityKey(
       currentMarkerStepElement,
@@ -2607,9 +2611,31 @@ const ListenModeSlideRenderer = ({
             : desktopAskOverlay
           : null}
         <Slide
-          showImageInput={acceptsImages}
+          showImageInput={editableAnswer}
+          renderInputActions={
+            editableAnswer &&
+            answerItem &&
+            !answerItem.user_input?.trim() &&
+            !interactionInputMap[answerItem.element_bid]?.trim() &&
+            answerItem.element_bid &&
+            shifuBid &&
+            lessonId
+              ? input => (
+                  <DictationInputAction
+                    {...input}
+                    mode='listen'
+                    target={{
+                      shifuBid,
+                      outlineBid: lessonId,
+                      elementBid: answerItem.element_bid,
+                      preview: previewMode,
+                    }}
+                  />
+                )
+              : undefined
+          }
           imageInput={
-            imageTarget?.type === 'interaction' ? imageInput : undefined
+            inputTarget?.type === 'interaction' ? imageInput : undefined
           }
           className={cn(
             'h-full w-full listen-slide-root',
