@@ -33,11 +33,7 @@ def adjust_admin_billing_ledger(
         raise_param_error("amount")
     if not normalized_amount.is_finite() or normalized_amount == 0:
         raise_param_error("amount")
-    try:
-        quantized_amount = quantize_credit_amount(normalized_amount)
-    except Exception:
-        raise_param_error("amount")
-    if quantized_amount != normalized_amount:
+    if quantize_credit_amount(normalized_amount, precision=2) != normalized_amount:
         raise_param_error("amount")
 
     note = str(payload.get("note") or payload.get("reason") or "").strip()

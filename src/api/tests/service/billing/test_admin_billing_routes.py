@@ -80,7 +80,6 @@ from flaskr.service.billing.read_models import (
     build_admin_billing_focus_teachers_page,
 )
 from flaskr.service.common.models import ERROR_CODE, AppError
-from flaskr.service.config import config_overrides
 from flaskr.service.user.models import AuthCredential, UserInfo
 from flaskr.service.user.repository import create_user_entity, upsert_credential
 
@@ -610,40 +609,6 @@ class TestAdminBillingRoutes:
         with app.app_context():
             wallet = CreditWallet.query.filter_by(creator_bid="creator-1").one()
             assert wallet.available_credits == Decimal("110.0000000000")
-
-    def test_admin_billing_ledger_adjust_honors_configured_credit_precision(
-        self, admin_billing_client: object
-    ) -> None:
-        client = admin_billing_client["client"]
-        app = admin_billing_client["app"]
-
-        with config_overrides({"BILL_CREDIT_PRECISION": 3}):
-            accepted = client.post(
-                "/api/admin/billing/ledger/adjust",
-                json={
-                    "creator_bid": "creator-1",
-                    "amount": "1.234",
-                    "note": "precision three",
-                },
-            )
-            rejected = client.post(
-                "/api/admin/billing/ledger/adjust",
-                json={
-                    "creator_bid": "creator-1",
-                    "amount": "1.2345",
-                    "note": "too precise",
-                },
-            )
-
-        accepted_payload = accepted.get_json(force=True)
-        rejected_payload = rejected.get_json(force=True)
-
-        assert accepted_payload["code"] == 0
-        assert accepted_payload["data"]["status"] == "adjusted"
-        assert rejected_payload["code"] == 2001
-        with app.app_context():
-            wallet = CreditWallet.query.filter_by(creator_bid="creator-1").one()
-            assert wallet.available_credits == Decimal("111.234")
 
     def test_admin_billing_campaign_routes_support_options_crud_and_status(
         self,

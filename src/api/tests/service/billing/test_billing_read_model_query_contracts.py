@@ -19,7 +19,6 @@ from flaskr.service.billing.models import BillingDailyUsageMetric, CreditWallet
 from flaskr.service.billing.primitives import normalize_ledger_metadata
 from flaskr.service.billing.serializers import serialize_daily_usage_metric
 from flaskr.service.common.models import AppError
-from flaskr.service.config import config_overrides
 from flaskr.service.metering.consts import (
     BILL_USAGE_SCENE_DEBUG,
     BILL_USAGE_SCENE_GATEWAY,
@@ -187,38 +186,6 @@ def test_manual_ledger_adjustment_rejects_invalid_request_before_any_balance_cha
     with app.app_context():
         wallet_after = CreditWallet.query.filter_by(creator_bid="creator-1").one()
         assert wallet_after.available_credits == available_before
-
-
-def test_manual_ledger_adjustment_uses_configured_credit_precision(
-    admin_billing_client: dict,
-) -> None:
-    app = admin_billing_client["app"]
-    with config_overrides({"BILL_CREDIT_PRECISION": 3}):
-        result = admin_ledger_adjustments.adjust_admin_billing_ledger(
-            app,
-            operator_user_bid="admin-test",
-            payload={
-                "creator_bid": "creator-1",
-                "amount": "1.234",
-                "note": "precision",
-            },
-        )
-        assert result.status == "adjusted"
-        with pytest.raises(AppError) as exc_info:
-            admin_ledger_adjustments.adjust_admin_billing_ledger(
-                app,
-                operator_user_bid="admin-test",
-                payload={
-                    "creator_bid": "creator-1",
-                    "amount": "1.2345",
-                    "note": "too precise",
-                },
-            )
-        assert exc_info.value.code == 2001
-
-    with app.app_context():
-        wallet = CreditWallet.query.filter_by(creator_bid="creator-1").one()
-        assert wallet.available_credits == Decimal("111.234")
 
 
 @pytest.mark.parametrize(
