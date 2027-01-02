@@ -3,8 +3,13 @@
 from collections.abc import Iterator
 from typing import Any
 
+import pytest
 from flaskr.common.swagger import get_field_schema, swagger_config
-from flaskr.service.billing.dtos import AdminBillingCampaignDTO, BillingAlertDTO
+from flaskr.service.billing.dtos import (
+    AdminBillingCampaignDTO,
+    AdminBillingFocusTeacherDTO,
+    BillingAlertDTO,
+)
 from flaskr.service.learn.learn_dtos import (
     ElementPayloadDTO,
     LearnBannerInfoDTO,
@@ -16,6 +21,7 @@ from flaskr.service.shifu.admin_dtos_users import (
     AdminOperationUserSummaryDTO,
 )
 from flaskr.service.shifu.dtos import ShifuDetailDto
+from jsonschema import ValidationError, validate
 
 
 def _iter_refs(node: object) -> Iterator[str]:
@@ -100,6 +106,17 @@ def test_free_form_values_use_an_unconstrained_schema() -> None:
     # The summary mixes integer counts with string failure details.
     assert discount_summary["type"] == "object"
     assert discount_summary["additionalProperties"] == {}
+
+
+def test_numeric_unions_accept_integer_and_decimal_values() -> None:
+    schemas = swagger_config["components"]["schemas"]
+    scene_credits = schemas[AdminBillingFocusTeacherDTO.__name__]["properties"][
+        "scene_credits_30d"
+    ]
+
+    validate({"production": 5, "preview": 1.5}, scene_credits)
+    with pytest.raises(ValidationError):
+        validate({"production": "5"}, scene_credits)
 
 
 def test_every_component_reference_points_to_a_registered_schema() -> None:

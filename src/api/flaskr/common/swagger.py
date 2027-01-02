@@ -120,9 +120,10 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
 
         if len(non_none_types) == 1:
             return get_field_schema(non_none_types[0], description)
-        field_schema["oneOf"] = []
+        # Union members can overlap: an integer is also a valid number.
+        field_schema["anyOf"] = []
         for union_type in non_none_types:
-            field_schema["oneOf"].append(get_field_schema(union_type))
+            field_schema["anyOf"].append(get_field_schema(union_type))
     elif origin is list:
         item_type = args[0]
         field_schema["type"] = "array"
