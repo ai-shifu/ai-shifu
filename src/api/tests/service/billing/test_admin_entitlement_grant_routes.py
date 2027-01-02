@@ -1,4 +1,4 @@
-"""Pin what the two admin entitlement grant endpoints accept, write and return."""
+"""Pin what the admin entitlement grant endpoint accepts, writes and returns."""
 
 from __future__ import annotations
 
@@ -120,21 +120,19 @@ def test_a_flag_left_out_of_a_grant_keeps_its_value(
     assert _entitlement_count(admin_billing_client["app"], "creator-1") == 1
 
 
-@pytest.mark.parametrize("legacy", [False, True])
 def test_flags_are_accepted_as_common_boolean_spellings(
-    legacy: bool, admin_billing_client: dict
+    admin_billing_client: dict,
 ) -> None:
-    flags = {
-        "branding_enabled": 1,
-        "custom_domain_enabled": "0",
-        "custom_wechat_enabled": " ON ",
-        "custom_payment_enabled": "false",
-    }
-
-    payload = (
-        _post(admin_billing_client, "/api/admin/billing/entitlements/creator-1", flags)
-        if legacy
-        else _post(admin_billing_client, _GRANTS, {"creator_bid": "creator-1", **flags})
+    payload = _post(
+        admin_billing_client,
+        _GRANTS,
+        {
+            "creator_bid": "creator-1",
+            "branding_enabled": 1,
+            "custom_domain_enabled": "0",
+            "custom_wechat_enabled": " ON ",
+            "custom_payment_enabled": "false",
+        },
     )
 
     assert payload["code"] == 0
@@ -142,26 +140,22 @@ def test_flags_are_accepted_as_common_boolean_spellings(
 
 
 @pytest.mark.parametrize(
-    ("path", "body"),
+    "body",
     [
-        (_GRANTS, {"creator_bid": "creator-1", "home_url": "https://example.test"}),
-        (_GRANTS, {"creator_bid": "creator-1", "branding_enabled": "maybe"}),
-        (_GRANTS, {"creator_bid": "creator-1", "custom_payment_enabled": None}),
+        {"creator_bid": "creator-1", "home_url": "https://example.test"},
+        {"creator_bid": "creator-1", "branding_enabled": "maybe"},
+        {"creator_bid": "creator-1", "custom_payment_enabled": None},
         # The number 0 is not read as false; the number 1 is read as true.
-        (_GRANTS, {"creator_bid": "creator-1", "custom_domain_enabled": 0}),
-        ("/api/admin/billing/entitlements/creator-1", {"creator_mobile": _NEW_MOBILE}),
-        ("/api/admin/billing/entitlements/creator-1", {"creator_bid": "creator-2"}),
-        ("/api/admin/billing/entitlements/creator-1", {"branding_enabled": "maybe"}),
+        {"creator_bid": "creator-1", "custom_domain_enabled": 0},
     ],
 )
 def test_an_unknown_field_or_a_value_that_is_not_a_boolean_writes_nothing(
-    path: str,
     body: dict,
     admin_billing_client: dict,
     post_auth: Mock,
     clear_draft: Mock,
 ) -> None:
-    payload = _post(admin_billing_client, path, body)
+    payload = _post(admin_billing_client, _GRANTS, body)
 
     assert payload["code"] != 0
     assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
@@ -169,10 +163,6 @@ def test_an_unknown_field_or_a_value_that_is_not_a_boolean_writes_nothing(
     post_auth.assert_not_called()
 
 
-@pytest.mark.parametrize(
-    "path",
-    [_GRANTS, "/api/admin/billing/entitlements/creator-1"],
-)
 @pytest.mark.parametrize(
     "body",
     [
@@ -185,13 +175,12 @@ def test_an_unknown_field_or_a_value_that_is_not_a_boolean_writes_nothing(
     ],
 )
 def test_a_non_object_grant_body_is_rejected_as_a_param_error(
-    path: str,
     body: object,
     admin_billing_client: dict,
     post_auth: Mock,
     clear_draft: Mock,
 ) -> None:
-    payload = _post(admin_billing_client, path, body)
+    payload = _post(admin_billing_client, _GRANTS, body)
 
     assert payload["code"] == ERROR_CODE["server.common.paramsError"]
     assert _entitlement_count(admin_billing_client["app"], "creator-1") == 0
@@ -200,15 +189,10 @@ def test_a_non_object_grant_body_is_rejected_as_a_param_error(
 
 
 @pytest.mark.parametrize(
-    "path",
-    [_GRANTS, "/api/admin/billing/entitlements/creator-1"],
-)
-@pytest.mark.parametrize(
     "raw_body",
     ["[]", '""', "0", "false", "null", "", "{bad"],
 )
 def test_a_falsy_missing_or_malformed_grant_body_is_rejected_as_a_param_error(
-    path: str,
     raw_body: str,
     admin_billing_client: dict,
     post_auth: Mock,
@@ -216,7 +200,7 @@ def test_a_falsy_missing_or_malformed_grant_body_is_rejected_as_a_param_error(
 ) -> None:
     payload = (
         admin_billing_client["client"]
-        .post(path, data=raw_body, content_type="application/json")
+        .post(_GRANTS, data=raw_body, content_type="application/json")
         .get_json(force=True)
     )
 
@@ -314,37 +298,13 @@ def test_a_grant_is_kept_when_post_auth_fails(
     assert _entitlement_count(app, creator_bid) == 1
 
 
-def test_the_per_creator_endpoint_grants_without_the_account_steps(
-    admin_billing_client: dict, post_auth: Mock, clear_draft: Mock
-) -> None:
-    payload = _post(
-        admin_billing_client,
-        "/api/admin/billing/entitlements/creator-1",
-        {"custom_payment_enabled": True},
-    )
-
-    assert payload["code"] == 0
-    assert set(payload["data"]) == _STATE_KEYS
-    assert _flags(payload["data"]) == (False, False, False, True)
-    assert _entitlement_count(admin_billing_client["app"], "creator-1") == 1
-    clear_draft.assert_not_called()
-    post_auth.assert_not_called()
-
-
-@pytest.mark.parametrize(
-    ("path", "body"),
-    [
-        (_GRANTS, {"creator_bid": "creator-1", "branding_enabled": True}),
-        ("/api/admin/billing/entitlements/creator-1", {"branding_enabled": True}),
-    ],
-)
-def test_only_an_operator_may_grant(
-    path: str, body: dict, admin_billing_client: dict
-) -> None:
-    # Each body is one the endpoint accepts from an operator, so the request
+def test_only_an_operator_may_grant(admin_billing_client: dict) -> None:
+    # The body is one the endpoint accepts from an operator, so the request
     # can only fail on the access check.
     response = admin_billing_client["client"].post(
-        path, json=body, headers={"X-Operator": "0"}
+        _GRANTS,
+        json={"creator_bid": "creator-1", "branding_enabled": True},
+        headers={"X-Operator": "0"},
     )
 
     code = response.get_json(force=True)["code"]
