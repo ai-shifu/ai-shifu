@@ -4,7 +4,7 @@ from collections.abc import Iterator
 from typing import Any
 
 from flaskr.common.swagger import get_field_schema, swagger_config
-from flaskr.service.billing.dtos import BillingAlertDTO
+from flaskr.service.billing.dtos import AdminBillingCampaignDTO, BillingAlertDTO
 from flaskr.service.learn.learn_dtos import (
     ElementPayloadDTO,
     LearnBannerInfoDTO,
@@ -87,12 +87,19 @@ def test_free_form_values_use_an_unconstrained_schema() -> None:
     provider_config = schemas[ShifuDetailDto.__name__]["properties"][
         "ask_provider_config"
     ]
+    discount_summary = schemas[AdminBillingCampaignDTO.__name__]["properties"][
+        "provider_discount_summary"
+    ]
 
     assert get_field_schema(Any) == {}
+    assert get_field_schema(object) == {}
     assert asks["items"] == {"type": "object", "additionalProperties": {}}
     assert message_params["type"] == "object"
     assert message_params["additionalProperties"] == {}
     assert provider_config["additionalProperties"] == {}
+    # The summary mixes integer counts with string failure details.
+    assert discount_summary["type"] == "object"
+    assert discount_summary["additionalProperties"] == {}
 
 
 def test_every_component_reference_points_to_a_registered_schema() -> None:

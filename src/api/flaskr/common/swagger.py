@@ -142,9 +142,10 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
         }.get(py_type, "string")
         field_schema["type"] = json_type
         field_schema["enum"] = values
-    elif typ is typing.Any:
+    elif typ is typing.Any or typ is object:
         # An empty schema accepts any value. Any has __annotations__, so it must
-        # not reach the DTO reference branch below.
+        # not reach the DTO reference branch below. Python's object also means
+        # any value, unlike the OpenAPI "object" type.
         pass
     elif hasattr(typ, "__annotations__"):
         field_schema["$ref"] = f"#/components/schemas/{typ.__name__}"
