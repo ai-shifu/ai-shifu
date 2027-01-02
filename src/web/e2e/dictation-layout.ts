@@ -5,6 +5,7 @@ import {
   type Page,
   type Route,
 } from '@playwright/test';
+import { waitForRecording } from './dictation-fixture';
 
 const { viewport, userAgent, isMobile, hasTouch } = devices['Pixel 5'];
 export const layouts = {
@@ -116,13 +117,11 @@ export async function checkDictationLayout<T extends Composer>(
   await draft.fill('First line');
   expect(await measure()).toEqual(line);
   await mic.click();
-  await expect(stop).toBeEnabled();
+  await waitForRecording(stop);
   expect(await measure()).toEqual(line);
   const meter = waveform.locator('path');
   const initial = await meter.getAttribute('d');
   await expect.poll(() => meter.getAttribute('d')).not.toBe(initial);
-  // Supply at least the minimum 250 ms of synthetic speech.
-  await page.waitForTimeout(300);
   await stop.click();
   await expect(
     page.getByRole('status').filter({ hasText: 'Transcribing' }),

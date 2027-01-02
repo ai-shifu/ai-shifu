@@ -4,6 +4,7 @@ import { checkDictationLayout, layouts } from './dictation-layout';
 import {
   image,
   openDictationLesson,
+  waitForRecording,
   type DictationFixture,
 } from './dictation-fixture';
 
@@ -63,8 +64,7 @@ for (const mode of ['read', 'listen'] as const) {
       field.setSelectionRange(5, 9),
     );
     await mic.press('Space', { timeout: 5000 });
-    await expect(stop).toBeEnabled();
-    await page.waitForTimeout(500);
+    await waitForRecording(stop);
     await stop.press('Enter');
     await expect(draft).toHaveValue('Keep spoken words wording');
     expect(
@@ -101,8 +101,7 @@ for (const mode of ['read', 'listen'] as const) {
       field.setSelectionRange(2, 7, 'backward'),
     );
     await mic.click();
-    await expect(stop).toBeEnabled();
-    await page.waitForTimeout(500);
+    await waitForRecording(stop);
     await stop.click();
     await expect(
       page.getByText('语音输入暂时不可用。你仍可打字输入。', { exact: true }),
@@ -162,8 +161,7 @@ for (const mode of ['read', 'listen'] as const) {
       button.click();
       button.click();
     });
-    await expect(stop).toBeEnabled();
-    await page.waitForTimeout(500);
+    await waitForRecording(stop);
     await expect(
       stop.locator('..').getByRole('button', { name: 'Send', exact: true }),
     ).toHaveCount(0);
@@ -227,8 +225,7 @@ test('cancelling during transcription keeps the cursor and ignores a late transc
     field.setSelectionRange(1, 4),
   );
   await mic.click();
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByRole('button', { name: 'Cancel dictation' }).press('Escape');
@@ -260,8 +257,7 @@ test('changing choices discards the pending edit and leaves the new option selec
   );
   await draft.fill('Keep my draft');
   await mic.click();
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByText('Second option', { exact: true }).click();
@@ -286,8 +282,7 @@ test('switching to Read replaces the input and discards a pending Listen result'
     },
   );
   await mic.click();
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByRole('radio', { name: 'Read', exact: true }).click();
@@ -341,10 +336,9 @@ test('an empty transcript restores the multiline answer and its attachment', asy
   const before = await group.boundingBox();
   expect(before!.height).toBeGreaterThan(oneLine!.height);
   await mic.click();
-  await expect(stop).toBeEnabled();
+  await waitForRecording(stop);
   expect(await group.boundingBox()).toEqual(oneLine);
   await expect(preview).toBeVisible();
-  await page.waitForTimeout(500);
   await stop.click();
   await expect(mic).toBeVisible();
   await expect(draft).toHaveValue(original);
@@ -369,8 +363,7 @@ test('silent recording leaves the existing answer untouched', async ({
   );
   await draft.fill('Keep my draft');
   await mic.click();
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await stop.click();
   await expect(mic).toBeVisible();
   await expect(draft).toHaveValue('Keep my draft');
@@ -499,8 +492,7 @@ test.describe('Submitting answers on a phone', () => {
       field.setSelectionRange(0, 4),
     );
     await mic.tap();
-    await expect(stop).toBeEnabled();
-    await page.waitForTimeout(500);
+    await waitForRecording(stop);
     await stop.tap();
     await expect.poll(() => uploads.length).toBe(1);
     await draft.evaluate((field: HTMLTextAreaElement) =>
@@ -557,8 +549,7 @@ test.describe('Submitting answers on a phone', () => {
     ].entries()) {
       const group = page.getByRole('group').filter({ has: field });
       await group.locator(mic).tap();
-      await expect(stop).toBeEnabled();
-      await page.waitForTimeout(500);
+      await waitForRecording(stop);
       await stop.tap();
       await expect(field).toHaveValue(text);
       const bid = `${key}-interaction`;
@@ -613,15 +604,13 @@ for (const [name, layout] of Object.entries(layouts)) {
       await expect(mic).toHaveCount(2);
 
       await mic.first().click();
-      await expect(stop).toBeEnabled();
-      await page.waitForTimeout(500);
+      await waitForRecording(stop);
       await stop.click();
       await expect(first).toHaveValue('spoken words');
       await expect(draft).toHaveValue('Second draft');
 
       await mic.last().click();
-      await expect(stop).toBeEnabled();
-      await page.waitForTimeout(500);
+      await waitForRecording(stop);
       await stop.click();
       await expect(draft).toHaveValue('Second draft spoken words');
       await expect(first).toHaveValue('spoken words');

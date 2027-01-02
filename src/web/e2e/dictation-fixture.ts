@@ -1,4 +1,4 @@
-import { expect, type Page, type Route } from '@playwright/test';
+import { expect, type Locator, type Page, type Route } from '@playwright/test';
 
 const courseId = 'fixture-course';
 const lessonId = 'fixture-lesson';
@@ -30,6 +30,15 @@ export type DictationFixture = {
   submit?: (route: Route) => Promise<void>;
 };
 
+// The minimum recording is 250 ms of mono 16 kHz PCM16. Wait for the
+// worklet to deliver it even when the audio thread starts late.
+export async function waitForRecording(stop: Locator) {
+  await expect(stop).toBeEnabled();
+  await stop
+    .page()
+    .waitForFunction(() => Reflect.get(window, 'recordedBytes')?.() >= 8000);
+}
+
 export async function openDictationLesson(
   page: Page,
   options: DictationFixture,
@@ -49,6 +58,17 @@ export async function openDictationLesson(
         JSON.stringify('synthetic-learner-session'),
       );
       localStorage.setItem('token_faked', '0');
+      window.AudioWorkletNode = class extends AudioWorkletNode {
+        constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+          super(...args);
+          if (args[1] !== 'live-follow-up-capture') return;
+          let bytes = 0;
+          Object.assign(window, { recordedBytes: () => bytes });
+          this.port.addEventListener('message', ({ data }) => {
+            if (data instanceof ArrayBuffer) bytes += data.byteLength;
+          });
+        }
+      };
       const testSignals = { opens: 0, stops: 0 };
       Object.assign(window, { testSignals });
       Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {

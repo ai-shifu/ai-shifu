@@ -4,6 +4,7 @@ import { checkDictationLayout, layouts } from './dictation-layout';
 import {
   image,
   openDictationLesson,
+  waitForRecording,
   type DictationFixture,
 } from './dictation-fixture';
 
@@ -57,12 +58,11 @@ test('keyboard Stop inserts editable speech and preserves the selection', async 
     field.setSelectionRange(5, 9),
   );
   await mic.press('Space');
-  await expect(stop).toBeEnabled();
+  await waitForRecording(stop);
   const cancel = page.getByRole('button', { name: 'Cancel dictation' });
   await expect(cancel).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(stop).toBeFocused();
-  await page.waitForTimeout(500);
   await stop.press('Enter');
   await expect(draft).toHaveValue('Keep spoken words wording');
   expect(
@@ -86,8 +86,7 @@ test('Only the regular submit button sends the edited draft after repeated activ
     button.click();
     button.click();
   });
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await expect(
     stop.locator('..').getByRole('button', { name: 'Send', exact: true }),
   ).toHaveCount(0);
@@ -148,9 +147,8 @@ test('provider failure keeps the draft and sends no question', async ({
   const before = await group.boundingBox();
   expect(before!.height).toBeGreaterThan(single!.height);
   await mic.click();
-  await expect(stop).toBeEnabled();
+  await waitForRecording(stop);
   expect(await group.boundingBox()).toEqual(single);
-  await page.waitForTimeout(500);
   await stop.click();
   await expect(
     page.getByText(
@@ -188,8 +186,7 @@ test('a site outage during capture preserves typing', async ({ page }) => {
     field.setSelectionRange(2, 7, 'backward'),
   );
   await mic.click();
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await stop.click();
   await expect(
     page.getByText('Dictation is currently unavailable. You can still type.', {
@@ -232,8 +229,7 @@ test('cancelling a pending transcription discards the late transcript', async ({
   });
   await draft.fill('Preserve this');
   await mic.click();
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await stop.click();
   await expect.poll(() => uploads.length).toBe(1);
   await page.getByRole('button', { name: 'Cancel dictation' }).press('Escape');
@@ -252,8 +248,7 @@ test('silence never uploads or sends a previous draft', async ({ page }) => {
   );
   await draft.fill('Preserve this');
   await mic.click();
-  await expect(stop).toBeEnabled();
-  await page.waitForTimeout(500);
+  await waitForRecording(stop);
   await stop.click();
   await expect(draft).toHaveValue('Preserve this');
   expect(uploads).toEqual([]);
