@@ -96,7 +96,7 @@ The public response is an allowlisted projection, not an environment dump.
 | ----------- | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------- |
 | Login       | `LOGIN_METHODS_ENABLED`, `DEFAULT_LOGIN_METHOD`                                                 | `loginMethodsEnabled`, `defaultLoginMethod`                                       |
 | WeChat      | `WECHAT_APP_ID` plus backend OAuth credentials                                                  | `wechatAppId`, derived `enableWechatCode`; custom domains disable this OAuth flow |
-| Billing     | `BILL_ENABLED`, `BILL_CREDIT_PRECISION`                                                         | `billingEnabled`, `billingCreditPrecision`                                        |
+| Billing     | `BILL_ENABLED`                                                                                  | `billingEnabled`                                                                  |
 | Payments    | `PAYMENT_CHANNELS_ENABLED`, `STRIPE_ENABLED`, `STRIPE_PUBLISHABLE_KEY`, `PAY_ORDER_EXPIRE_TIME` | Public channel, Stripe, and checkout-expiry settings                              |
 | Course tree | `UI_ALWAYS_SHOW_LESSON_TREE`                                                                    | `alwaysShowLessonTree`                                                            |
 | Uploads     | `COURSE_UPLOAD_MAX_BYTES`                                                                       | `courseUploadMaxBytes`                                                            |

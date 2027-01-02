@@ -59,6 +59,7 @@ from .primitives import (
     coerce_datetime,
     credit_decimal_to_number,
     normalize_bid,
+    parse_credit_amount,
     quantize_credit_amount,
     to_decimal,
 )
@@ -108,8 +109,7 @@ class AppliedBillingCampaignResult:
                 "",
             )
             payload["discount_percent"] = credit_decimal_to_number(
-                self.discount_percent or 0,
-                precision=2,
+                self.discount_percent or 0
             )
         return payload
 
@@ -741,13 +741,7 @@ def _coerce_campaign_price_amount(value: object) -> int:
 
 
 def _coerce_bonus_credit_amount(value: object) -> Decimal:
-    try:
-        bonus_credit_amount = quantize_credit_amount(value)
-    except Exception:
-        raise_param_error("bonus_credit_amount")
-    if bonus_credit_amount <= 0:
-        raise_param_error("bonus_credit_amount")
-    return bonus_credit_amount
+    return parse_credit_amount(value, field="bonus_credit_amount")
 
 
 def _coerce_required_datetime(

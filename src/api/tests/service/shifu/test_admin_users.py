@@ -2838,8 +2838,12 @@ def test_deduct_operator_user_credits_accepts_two_decimal_places_and_refreshes_s
     assert len(result.ledger_bids) == 1
 
 
-def test_deduct_operator_user_credits_rejects_amount_beyond_billing_precision(
-    app: object, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    "amount",
+    ["1.255", "0.001", "NaN", "Infinity", "10000000000", "0", "-1.25"],
+)
+def test_deduct_operator_user_credits_rejects_amount_outside_the_ledger_unit(
+    app: object, amount: str
 ) -> None:
     with app.app_context():
         _seed_paid_creator(
@@ -2849,33 +2853,81 @@ def test_deduct_operator_user_credits_rejects_amount_beyond_billing_precision(
             "Credits Deduction Precision Target",
             created_at=datetime(2026, 4, 20, 9, 0, 0),
         )
-
-        original_quantize = user_credits_module._quantize_credit_amount
-
-        def quantize_with_one_digit(
-            value: object,
-            *,
-            precision: int | None = None,
-        ) -> Decimal:
-            if precision is not None:
-                return original_quantize(value, precision=precision)
-            return Decimal(str(value)).quantize(Decimal("0.1"))
-
-        monkeypatch.setattr(
-            user_credits_module,
-            "_quantize_credit_amount",
-            quantize_with_one_digit,
+        _grant_credits(
+            app,
+            "credits-deduction-precision-target",
+            AdminOperationUserCreditGrantRequestDTO(
+                request_id="deduction-precision-seed-grant",
+                amount="2.50",
+                grant_source="compensation",
+                validity_value=7,
+                validity_unit="day",
+            ),
         )
-        with pytest.raises(AppError):
+
+        with pytest.raises(AppError) as exc_info:
             _deduct_credits(
                 app,
                 "credits-deduction-precision-target",
                 AdminOperationUserCreditDeductionRequestDTO(
                     request_id="deduction-precision-request",
-                    amount="1.25",
+                    amount=amount,
                     reason="account_correction",
                 ),
             )
+
+        assert exc_info.value.code == ERROR_CODE["server.common.paramsError"]
+        wallet = CreditWallet.query.filter_by(
+            creator_bid="credits-deduction-precision-target"
+        ).one()
+        assert wallet.available_credits == Decimal("2.50")
+        assert (
+            CreditLedgerEntry.query.filter_by(
+                creator_bid="credits-deduction-precision-target"
+            ).count()
+            == 1
+        )
+
+
+@pytest.mark.parametrize("amount", ["1.005", "0.001", "Infinity", "10000000000"])
+def test_grant_operator_user_credits_rejects_amount_outside_the_ledger_unit(
+    app: object, amount: str
+) -> None:
+    with app.app_context():
+        _seed_paid_creator(
+            app,
+            "credits-grant-precision-target",
+            "credits-grant-precision-target@example.com",
+            "Credits Grant Precision Target",
+            created_at=datetime(2026, 4, 20, 9, 0, 0),
+        )
+
+        with pytest.raises(AppError) as exc_info:
+            _grant_credits(
+                app,
+                "credits-grant-precision-target",
+                AdminOperationUserCreditGrantRequestDTO(
+                    request_id="grant-precision-request",
+                    amount=amount,
+                    grant_source="compensation",
+                    validity_value=7,
+                    validity_unit="day",
+                ),
+            )
+
+        assert exc_info.value.code == ERROR_CODE["server.common.paramsError"]
+        assert (
+            CreditWalletBucket.query.filter_by(
+                creator_bid="credits-grant-precision-target"
+            ).count()
+            == 0
+        )
+        assert (
+            CreditLedgerEntry.query.filter_by(
+                creator_bid="credits-grant-precision-target"
+            ).count()
+            == 0
+        )
 
 
 def test_grant_operator_user_credits_creates_manual_grant_bucket_and_summary(
@@ -3158,8 +3210,9 @@ def test_grant_operator_user_referral_reward_is_idempotent_for_repeated_request_
     assert len(ledger_entries) == 1
 
 
-def test_grant_operator_user_referral_reward_rejects_non_integer_amount(
-    app: object,
+@pytest.mark.parametrize("amount", ["1000.5", "10000000000"])
+def test_grant_operator_user_referral_reward_rejects_invalid_amount(
+    app: object, amount: str
 ) -> None:
     with app.app_context():
         _seed_paid_creator(
@@ -3170,17 +3223,25 @@ def test_grant_operator_user_referral_reward_rejects_non_integer_amount(
             created_at=datetime(2026, 4, 20, 9, 0, 0),
         )
 
-        with pytest.raises(AppError):
+        with pytest.raises(AppError) as exc_info:
             _grant_credits(
                 app,
                 "referral-reward-invalid-amount",
                 AdminOperationUserCreditGrantRequestDTO(
                     request_id="referral-reward-invalid-amount-request",
-                    amount="1000.5",
+                    amount=amount,
                     grant_type="referral_reward",
                     grant_source="reward",
                 ),
             )
+
+        assert exc_info.value.code == ERROR_CODE["server.common.paramsError"]
+        assert (
+            CreditLedgerEntry.query.filter_by(
+                creator_bid="referral-reward-invalid-amount"
+            ).count()
+            == 0
+        )
 
 
 def test_grant_operator_user_credits_accepts_legacy_manual_grant_type(

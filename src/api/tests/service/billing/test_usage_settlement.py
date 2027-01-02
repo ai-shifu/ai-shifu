@@ -445,10 +445,8 @@ def test_settle_usage_rounds_consumption_before_persisting(
         "flaskr.service.billing.settlement.resolve_usage_creator_bid",
         lambda _app, _usage: "creator-rounding",
     )
-    monkeypatch.setattr(
-        "flaskr.service.billing.primitives.get_config",
-        lambda key, default=None: 2 if key == "BILL_CREDIT_PRECISION" else default,
-    )
+    # A leftover precision setting must not change how a charge is rounded.
+    monkeypatch.setenv("BILL_CREDIT_PRECISION", "4")
 
     with billing_settlement_app.app_context():
         wallet = _create_wallet("creator-rounding", "1.0000000000")
@@ -509,10 +507,6 @@ def test_settle_usage_writes_zero_amount_bill_when_consumption_quantizes_to_zero
     monkeypatch.setattr(
         "flaskr.service.billing.settlement.resolve_usage_creator_bid",
         lambda _app, _usage: "creator-zero-bill",
-    )
-    monkeypatch.setattr(
-        "flaskr.service.billing.primitives.get_config",
-        lambda key, default=None: 2 if key == "BILL_CREDIT_PRECISION" else default,
     )
 
     with billing_settlement_app.app_context():

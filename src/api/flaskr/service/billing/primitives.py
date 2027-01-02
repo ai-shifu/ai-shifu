@@ -4,23 +4,25 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
-from flask import has_app_context
 from flaskr.common.config import get_config as get_common_config
 from flaskr.service.common.models import raise_param_error
-from flaskr.service.config.funcs import get_config
 from flaskr.service.metering.consts import (
     stored_usage_scene_name,
     usage_scene_name,
 )
 from flaskr.util.datetime import to_naive_utc, to_utc_iso
 
-from .consts import BILL_CONFIG_KEY_CREDIT_PRECISION, BILL_CONFIG_KEY_ENABLED
+from .consts import BILL_CONFIG_KEY_ENABLED
 from .value_objects import JsonObjectMap
 
-DEFAULT_BILL_CREDIT_PRECISION = 2
-MAX_BILL_CREDIT_PRECISION = 10
+# The ledger unit is fixed: wallets, buckets and ledger entries hold amounts in
+# whole units of 0.01 credit. Usage rates keep their own, finer scale.
+CREDIT_LEDGER_SCALE = 2
+CREDIT_LEDGER_UNIT = Decimal(1).scaleb(-CREDIT_LEDGER_SCALE)
+# Exclusive bound: the credit columns are DECIMAL(20, 10), ten integer digits.
+CREDIT_AMOUNT_LIMIT = Decimal(10) ** 10
 DEFAULT_BILL_ENABLED = False
 
 
@@ -46,67 +48,53 @@ def safe_int(value: object) -> int | None:
         return None
 
 
-def clamp_billing_credit_precision(
-    value: object,
-    *,
-    default: int = DEFAULT_BILL_CREDIT_PRECISION,
-) -> int:
-    """Clamp billing credit precision."""
-    candidate = safe_int(value)
-    if candidate is None:
-        candidate = default
-    return max(0, min(int(candidate), MAX_BILL_CREDIT_PRECISION))
-
-
-def get_billing_credit_precision(
-    *,
-    default: int = DEFAULT_BILL_CREDIT_PRECISION,
-) -> int:
-    """Return billing credit precision."""
-    normalized_default = clamp_billing_credit_precision(default, default=default)
-    if not has_app_context():
-        return normalized_default
-    return clamp_billing_credit_precision(
-        get_config(BILL_CONFIG_KEY_CREDIT_PRECISION, normalized_default),
-        default=normalized_default,
-    )
-
-
 def is_billing_enabled(*, default: bool = DEFAULT_BILL_ENABLED) -> bool:
     """Return whether billing enabled."""
     raw_value = get_common_config(BILL_CONFIG_KEY_ENABLED, default)
     return coerce_bool(raw_value, default=default)
 
 
-def build_credit_quantizer(*, precision: int | None = None) -> Decimal:
-    """Build credit quantizer."""
-    normalized_precision = (
-        get_billing_credit_precision()
-        if precision is None
-        else clamp_billing_credit_precision(precision)
-    )
-    return Decimal(1).scaleb(-normalized_precision)
+def quantize_credit_amount(value: object) -> Decimal:
+    """Round a credit amount half up to the ledger unit."""
+    return to_decimal(value).quantize(CREDIT_LEDGER_UNIT, rounding=ROUND_HALF_UP)
 
 
-def quantize_credit_amount(
+def parse_credit_amount(
     value: object,
     *,
-    precision: int | None = None,
+    field: str,
+    signed: bool = False,
 ) -> Decimal:
-    """Quantize credit amount."""
-    return to_decimal(value).quantize(
-        build_credit_quantizer(precision=precision),
-        rounding=ROUND_HALF_UP,
-    )
+    """Validate a credit amount entered by a person and return it in ledger units.
+
+    The amount must be finite, non-zero, a whole number of ledger units and
+    small enough for the credit columns. Nothing is rounded: an amount that
+    does not meet the rules is a parameter error on ``field``. Negative
+    amounts are accepted only when ``signed`` is true.
+    """
+    if value is None or isinstance(value, bool):
+        raise_param_error(field)
+    try:
+        amount = value if isinstance(value, Decimal) else Decimal(str(value).strip())
+    except InvalidOperation:
+        raise_param_error(field)
+    if not amount.is_finite() or amount == 0:
+        raise_param_error(field)
+    if amount < 0 and not signed:
+        raise_param_error(field)
+    # Compared, not computed: arithmetic on a huge exponent overflows the
+    # decimal context, and quantizing is only safe once the amount fits.
+    if not -CREDIT_AMOUNT_LIMIT < amount < CREDIT_AMOUNT_LIMIT:
+        raise_param_error(field)
+    normalized = quantize_credit_amount(amount)
+    if normalized != amount:
+        raise_param_error(field)
+    return normalized
 
 
-def credit_decimal_to_number(
-    value: object,
-    *,
-    precision: int | None = None,
-) -> int | float:
+def credit_decimal_to_number(value: object) -> int | float:
     """Convert a credit Decimal to an API-safe number."""
-    normalized = quantize_credit_amount(value, precision=precision)
+    normalized = quantize_credit_amount(value)
     if normalized == normalized.to_integral():
         return int(normalized)
     return float(normalized)

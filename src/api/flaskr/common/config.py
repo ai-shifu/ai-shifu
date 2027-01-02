@@ -304,14 +304,6 @@ ENV_VARS: dict[str, EnvVar] = {
         description="Currency symbol used in the Web frontend (default: ¥)",
         group="frontend",
     ),
-    "BILL_CREDIT_PRECISION": EnvVar(
-        name="BILL_CREDIT_PRECISION",
-        default=2,
-        type=int,
-        description="Fractional digits used for billing credit display and settlement rounding. Values: 0-10.",
-        group="frontend",
-        validator=lambda x: 0 <= int(x) <= 10,
-    ),
     "BILL_ENABLED": EnvVar(
         name="BILL_ENABLED",
         default=False,

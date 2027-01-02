@@ -378,17 +378,13 @@ def test_daily_usage_recovers_only_missing_free_tokens_from_partial_ledger(
     assert CreditLedgerEntry.query.count() == 2
 
 
-def test_aggregate_daily_usage_metrics_quantizes_consumed_credits_with_configured_precision(
+def test_aggregate_daily_usage_metrics_quantizes_consumed_credits_to_the_ledger_unit(
     billing_daily_usage_app: Flask,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
         "flaskr.service.billing.daily_aggregates.resolve_usage_creator_bid",
         lambda _app, _usage: "creator-agg-precision",
-    )
-    monkeypatch.setattr(
-        "flaskr.service.billing.primitives.get_config",
-        lambda key, default=None: 2 if key == "BILL_CREDIT_PRECISION" else default,
     )
 
     with billing_daily_usage_app.app_context():

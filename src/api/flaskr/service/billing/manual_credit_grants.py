@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta
-from decimal import Decimal, InvalidOperation
 from typing import TYPE_CHECKING
 
 from flaskr.dao.uow import app_context_scope
@@ -30,7 +29,7 @@ from .primitives import (
     normalize_bid as _normalize_bid,
 )
 from .primitives import (
-    quantize_credit_amount as _quantize_credit_amount,
+    parse_credit_amount as _parse_credit_amount,
 )
 from .wallets import grant_manual_credit_wallet_balance
 
@@ -43,19 +42,6 @@ MANUAL_CREDIT_GRANT_SOURCES = (
     MANUAL_CREDIT_GRANT_SOURCE_REWARD,
     MANUAL_CREDIT_GRANT_SOURCE_COMPENSATION,
 )
-
-
-def _normalize_credit_amount(value: object) -> Decimal:
-    normalized = str(value or "").strip()
-    if not normalized:
-        raise_param_error("amount")
-    try:
-        parsed = _quantize_credit_amount(Decimal(normalized))
-    except (InvalidOperation, TypeError, ValueError, ArithmeticError):
-        raise_param_error("amount")
-    if not parsed.is_finite() or parsed <= Decimal(0):
-        raise_param_error("amount")
-    return parsed
 
 
 def _resolve_manual_credit_grant_expiry(
@@ -156,7 +142,7 @@ def _grant_manual_credits(
         if len(normalized_note) > 255:
             raise_param_error("note")
 
-        granted_amount = _normalize_credit_amount(amount)
+        granted_amount = _parse_credit_amount(amount, field="amount")
         grant_metadata = {
             BILLING_METADATA_CHECKOUT_TYPE_KEY: BILLING_CHECKOUT_TYPE_MANUAL_GRANT,
             "grant_type": "manual_grant",

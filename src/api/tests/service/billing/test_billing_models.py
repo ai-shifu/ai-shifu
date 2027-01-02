@@ -9,7 +9,6 @@ from flaskr.dao import db
 from flaskr.service.billing import consts as billing_consts
 from flaskr.service.billing.consts import (
     BILL_CONFIG_KEY_CREDIT_NOTIFICATION_SMS_CONFIG,
-    BILL_CONFIG_KEY_CREDIT_PRECISION,
     BILL_CONFIG_KEY_LOW_BALANCE_THRESHOLD,
     BILL_CONFIG_KEY_RATE_VERSION,
     BILL_CONFIG_KEY_RENEWAL_TASK_CONFIG,
@@ -578,10 +577,9 @@ def test_credit_usage_rate_model_preserves_existing_storage_keys() -> None:
 
 
 def test_billing_sys_config_seeds_cover_required_bootstrap_keys() -> None:
-    assert len(BILL_SYS_CONFIG_SEEDS) == 5
+    assert len(BILL_SYS_CONFIG_SEEDS) == 4
     assert {row["key"] for row in BILL_SYS_CONFIG_SEEDS} == {
         BILL_CONFIG_KEY_CREDIT_NOTIFICATION_SMS_CONFIG,
-        BILL_CONFIG_KEY_CREDIT_PRECISION,
         BILL_CONFIG_KEY_LOW_BALANCE_THRESHOLD,
         BILL_CONFIG_KEY_RENEWAL_TASK_CONFIG,
         BILL_CONFIG_KEY_RATE_VERSION,

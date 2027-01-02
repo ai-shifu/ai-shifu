@@ -23,10 +23,7 @@ from flaskr.service.billing.dtos import (
     RuntimeLegalUrlsDTO,
     RuntimeLocalizedUrlDTO,
 )
-from flaskr.service.billing.primitives import (
-    get_billing_credit_precision,
-    is_billing_enabled,
-)
+from flaskr.service.billing.primitives import is_billing_enabled
 from flaskr.service.billing.runtime_config import (
     build_default_runtime_billing_context,
     build_runtime_billing_context,
@@ -230,7 +227,6 @@ def register_config_handler(app: Flask, path_prefix: str) -> Flask:
             learner_image_storage_prefixes=learner_image_storage_prefixes(),
             enable_wechat_code=bool(wechat_app_id),
             billing_enabled=billing_enabled,
-            billing_credit_precision=get_billing_credit_precision(),
             stripe_publishable_key=stripe_publishable_key,
             stripe_enabled=stripe_enabled,
             payment_channels=payment_channels,

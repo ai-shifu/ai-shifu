@@ -104,16 +104,19 @@ def is_billing_enabled(*, default: bool = False) -> bool:
         return billing_primitives.is_billing_enabled()
 
 
-def quantize_credit_amount(value: object, *, precision: int | None = None) -> Decimal:
-    """Quantize credit amount."""
-    return billing_primitives.quantize_credit_amount(value, precision=precision)
+def quantize_credit_amount(value: object) -> Decimal:
+    """Round a credit amount half up to the ledger unit."""
+    return billing_primitives.quantize_credit_amount(value)
 
 
-def credit_decimal_to_number(
-    value: object, *, precision: int | None = None
-) -> int | float:
+def parse_credit_amount(value: object, *, field: str, signed: bool = False) -> Decimal:
+    """Validate a credit amount entered by a person."""
+    return billing_primitives.parse_credit_amount(value, field=field, signed=signed)
+
+
+def credit_decimal_to_number(value: object) -> int | float:
     """Convert a credit Decimal to an API-safe number."""
-    return billing_primitives.credit_decimal_to_number(value, precision=precision)
+    return billing_primitives.credit_decimal_to_number(value)
 
 
 def to_decimal(value: object) -> Decimal:
@@ -179,6 +182,7 @@ __all__ = [
     "load_referral_reward_summary",
     "load_renewing_subscriptions",
     "normalize_domain_host",
+    "parse_credit_amount",
     "persist_credit_wallet_snapshot",
     "quantize_credit_amount",
     "refresh_credit_wallet_snapshot",

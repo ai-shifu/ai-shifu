@@ -197,7 +197,6 @@ def test_runtime_config_dto_json_uses_public_aliases() -> None:
         learner_image_storage_prefixes=["https://cdn.example.com/learner-images/"],
         enable_wechat_code=True,
         billing_enabled=True,
-        billing_credit_precision=2,
         stripe_publishable_key="pk_test_123",
         stripe_enabled=True,
         payment_channels=["stripe", "pingxx"],
@@ -290,7 +289,6 @@ def test_runtime_config_dto_json_uses_public_aliases() -> None:
         "https://cdn.example.com/learner-images/"
     ]
     assert payload["billingEnabled"] is True
-    assert payload["billingCreditPrecision"] == 2
     assert "courseId" not in payload
     assert payload["branding"]["home_url"] == "https://creator.example.com"
     assert payload["contactUsUrl"] == "https://ai-shifu.cn/contact.html"
@@ -303,7 +301,6 @@ def test_runtime_config_dto_json_uses_public_aliases() -> None:
         "learnerImageStoragePrefixes",
         "enableWechatCode",
         "billingEnabled",
-        "billingCreditPrecision",
         "stripePublishableKey",
         "stripeEnabled",
         "paymentChannels",

@@ -55,7 +55,6 @@ def runtime_config_client(monkeypatch: object) -> Iterator[FlaskClient]:
         "WECHAT_APP_ID": "wechat-app-1",
         "BILL_ENABLED": True,
         "CREATOR_CUSTOMIZATION_ENABLED": True,
-        "BILL_CREDIT_PRECISION": 4,
         "STRIPE_PUBLISHABLE_KEY": "pk_test_global",
         "STRIPE_ENABLED": True,
         "PAYMENT_CHANNELS_ENABLED": "alipay,wechatpay,stripe",
@@ -108,10 +107,6 @@ def runtime_config_client(monkeypatch: object) -> Iterator[FlaskClient]:
     )
     monkeypatch.setattr(
         "flaskr.service.billing.customization.get_config",
-        lambda key, default="": config_values.get(key, default),
-    )
-    monkeypatch.setattr(
-        "flaskr.service.billing.primitives.get_config",
         lambda key, default="": config_values.get(key, default),
     )
     monkeypatch.setattr(
@@ -223,7 +218,7 @@ def test_runtime_config_returns_billing_extensions_for_custom_domain(
     assert payload["contactUsUrl"] == "https://creator.example.com/contact"
     assert payload["officialSiteUrl"] == "https://official.example.com"
     assert payload["billingEnabled"] is True
-    assert payload["billingCreditPrecision"] == 4
+    assert "billingCreditPrecision" not in payload
     # Custom domains cannot complete the WeChat OAuth redirect (error 10003),
     # so the WeChat code flow must be disabled and the app id hidden.
     assert payload["wechatAppId"] == ""
@@ -383,7 +378,7 @@ def test_runtime_config_keeps_global_branding_when_host_binding_is_not_effective
     assert payload["homeUrl"] == "/"
     assert payload["contactUsUrl"] == ""
     assert payload["billingEnabled"] is True
-    assert payload["billingCreditPrecision"] == 4
+    assert "billingCreditPrecision" not in payload
     # Not an effective custom domain -> the WeChat code flow stays enabled.
     assert payload["wechatAppId"] == "wechat-app-1"
     assert payload["enableWechatCode"] is True
@@ -895,10 +890,6 @@ def test_runtime_config_reports_disabled_billing_flag(
     runtime_config_client: object,
     monkeypatch: object,
 ) -> None:
-    monkeypatch.setattr(
-        "flaskr.service.billing.primitives.get_config",
-        lambda key, default="": False if key == "BILL_ENABLED" else default,
-    )
     monkeypatch.setattr(
         "flaskr.service.billing.primitives.get_common_config",
         lambda key, default=None: False if key == "BILL_ENABLED" else default,

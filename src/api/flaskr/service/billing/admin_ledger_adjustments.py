@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING
 
 from flaskr.service.common.models import raise_param_error
 
-from .primitives import normalize_bid, quantize_credit_amount, to_decimal
+from .primitives import normalize_bid, parse_credit_amount
 from .wallets import adjust_credit_wallet_balance
 
 if TYPE_CHECKING:
@@ -26,15 +26,11 @@ def adjust_admin_billing_ledger(
     if not normalized_creator_bid:
         raise_param_error("creator_bid")
 
-    amount = payload.get("amount")
-    try:
-        normalized_amount = to_decimal(amount)
-    except Exception:
-        raise_param_error("amount")
-    if normalized_amount == 0:
-        raise_param_error("amount")
-    if quantize_credit_amount(normalized_amount, precision=2) != normalized_amount:
-        raise_param_error("amount")
+    normalized_amount = parse_credit_amount(
+        payload.get("amount"),
+        field="amount",
+        signed=True,
+    )
 
     note = str(payload.get("note") or payload.get("reason") or "").strip()
     if len(note) > 255:

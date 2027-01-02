@@ -7,14 +7,12 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
-from unittest.mock import Mock
 
 import pytest
 from flask import Flask, request
 from flaskr.dao import db
 from flaskr.dao.uow import app_context_scope
 from flaskr.service.billing.consts import (
-    BILL_CONFIG_KEY_CREDIT_PRECISION,
     BILLING_TRIAL_PRODUCT_BID,
     BILLING_TRIAL_PRODUCT_METADATA_PUBLIC_FLAG,
     BILLING_TRIAL_PRODUCT_METADATA_VALID_DAYS,
@@ -54,16 +52,11 @@ from flaskr.service.referral.service import (
 )
 from flaskr.service.user.models import UserInfo as UserEntity
 from flaskr.service.user.post_auth import PostAuthContext
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import RedisError
-from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from tests.common.fixtures.bill_products import build_billing_product
 
 if TYPE_CHECKING:
     from flaskr.service.billing.models import BillingProduct
-
-    from tests.common.fixtures.fake_redis import FakeRedis
 
 
 @pytest.fixture
@@ -498,88 +491,6 @@ def test_invite_preview_does_not_advertise_unavailable_signup_trial(
 
     response = referral_app.test_client().get("/api/referral/invite-preview")
     assert response.get_json()["data"]["trial_valid_days"] is None
-
-
-@pytest.mark.usefixtures("signup_trial")
-@pytest.mark.parametrize("endpoint", ["invite-profile", "invite-preview"])
-@pytest.mark.parametrize("redis_error", [RedisConnectionError, RedisTimeoutError])
-def test_invite_routes_omit_signup_trial_days_when_precision_redis_is_unavailable(
-    referral_app: Flask,
-    mock_redis_client: FakeRedis,
-    monkeypatch: pytest.MonkeyPatch,
-    endpoint: str,
-    redis_error: type[RedisError],
-) -> None:
-    register_referral_routes(referral_app)
-    inviter_bid = "inviter-trial-redis"
-    invite_code = "REDIS123"
-
-    @referral_app.before_request
-    def _inject_profile_user() -> None:
-        if endpoint == "invite-profile":
-            request.user = SimpleNamespace(user_id=inviter_bid)
-
-    campaign, _rule = _seed_campaign()
-    db.session.add_all(
-        [
-            UserEntity(
-                user_bid=inviter_bid,
-                user_identify="15512340064",
-                nickname="Private inviter name",
-            ),
-            ReferralInviteCode(
-                invite_code_bid="ref-code-trial-redis",
-                campaign_bid=campaign.campaign_bid,
-                inviter_user_bid=inviter_bid,
-                invite_code=invite_code,
-                status=REFERRAL_INVITE_CODE_STATUS_ACTIVE,
-            ),
-        ]
-    )
-    db.session.commit()
-
-    monkeypatch.delenv(BILL_CONFIG_KEY_CREDIT_PRECISION, raising=False)
-    original_lock = mock_redis_client.lock
-    acquire = Mock(side_effect=redis_error("Redis unavailable"))
-
-    # Let the empty cache miss, then fail only the precision lock acquisition.
-    def lock(
-        key: str,
-        timeout: int | None = None,
-        blocking_timeout: int | None = None,
-        *,
-        thread_local: bool = True,
-    ) -> object:
-        if key.endswith(f"sys:config:lock:{BILL_CONFIG_KEY_CREDIT_PRECISION}"):
-            return SimpleNamespace(acquire=acquire)
-        return original_lock(key, timeout, blocking_timeout, thread_local=thread_local)
-
-    monkeypatch.setattr(mock_redis_client, "lock", lock)
-
-    origin = "https://frontend.example"
-    query = {"invite_code": invite_code} if endpoint == "invite-preview" else None
-    response = referral_app.test_client().get(
-        f"/api/referral/{endpoint}", base_url=origin, query_string=query
-    )
-
-    acquire.assert_called_once()
-    assert response.status_code == 200
-    body = response.get_json()
-    assert body["code"] == 0
-    payload = body["data"]
-    if endpoint == "invite-profile":
-        assert payload["available"] is True
-        assert payload["invite_code"] == invite_code
-        assert payload["invite_url"] == f"{origin}/invite/{invite_code}"
-        assert payload["trial_valid_days"] is None
-        assert payload["trial_credit_amount"] is None
-    else:
-        assert payload == {
-            "recognized": True,
-            "invite_code": invite_code,
-            "inviter_mobile_masked": "155****0064",
-            "trial_valid_days": None,
-        }
 
 
 def test_record_invite_event_hashes_client_context(referral_app: object) -> None:

@@ -889,7 +889,6 @@ class RuntimeConfigDTO(BillingBaseDTO):
     )
     enable_wechat_code: bool = Field(alias="enableWechatCode")
     billing_enabled: bool = Field(alias="billingEnabled")
-    billing_credit_precision: int = Field(alias="billingCreditPrecision")
     stripe_publishable_key: str = Field(alias="stripePublishableKey")
     stripe_enabled: bool = Field(alias="stripeEnabled")
     payment_channels: list[str] = Field(alias="paymentChannels")

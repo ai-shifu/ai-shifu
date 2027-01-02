@@ -568,23 +568,96 @@ class TestAdminBillingRoutes:
             wallet = CreditWallet.query.filter_by(creator_bid="creator-1").one()
             assert wallet.available_credits == Decimal("116.00")
 
-    def test_admin_billing_ledger_adjust_rejects_more_than_two_decimals(
-        self, admin_billing_client: object
+    @pytest.mark.parametrize(
+        "amount",
+        ["12.345", "-0.001", "0", "NaN", "Infinity", "-Infinity", "10000000000"],
+    )
+    def test_admin_billing_ledger_adjust_rejects_amount_outside_the_ledger_unit(
+        self, admin_billing_client: object, amount: str
     ) -> None:
         client = admin_billing_client["client"]
+        app = admin_billing_client["app"]
+
+        with app.app_context():
+            ledger_count = CreditLedgerEntry.query.filter_by(
+                creator_bid="creator-1"
+            ).count()
 
         response = client.post(
             "/api/admin/billing/ledger/adjust",
             json={
                 "creator_bid": "creator-1",
-                "amount": "12.345",
-                "note": "invalid precision",
+                "amount": amount,
+                "note": "invalid amount",
             },
         )
         payload = response.get_json(force=True)
 
         assert payload["code"] == 2001
         assert payload["message"]
+        with app.app_context():
+            wallet = CreditWallet.query.filter_by(creator_bid="creator-1").one()
+            assert wallet.available_credits == Decimal("110.00")
+            assert (
+                CreditLedgerEntry.query.filter_by(creator_bid="creator-1").count()
+                == ledger_count
+            )
+
+    @pytest.mark.parametrize("amount", ["10.555", "0.001", "10000000000", "Infinity"])
+    def test_admin_billing_campaign_rejects_bonus_outside_the_ledger_unit(
+        self, admin_billing_client: object, amount: str
+    ) -> None:
+        client = admin_billing_client["client"]
+
+        response = client.post(
+            "/api/admin/billing/campaigns",
+            json={
+                "name": "Invalid bonus",
+                "product_type": "plan",
+                "benefit_type": "bonus",
+                "products": [
+                    {
+                        "product_bid": "bill-product-plan-monthly",
+                        "bonus_credit_amount": amount,
+                    }
+                ],
+                "start_at": "2026-04-10 00:00:00",
+                "end_at": "2026-04-20 23:59:00",
+            },
+        )
+        payload = response.get_json(force=True)
+
+        assert payload["code"] == 2001
+        list_payload = client.get(
+            "/api/admin/billing/campaigns?page_index=1&page_size=10"
+        ).get_json(force=True)
+        assert list_payload["data"]["total"] == 0
+
+    def test_admin_billing_campaign_keeps_a_two_decimal_bonus_as_entered(
+        self, admin_billing_client: object
+    ) -> None:
+        client = admin_billing_client["client"]
+
+        response = client.post(
+            "/api/admin/billing/campaigns",
+            json={
+                "name": "Fractional bonus",
+                "product_type": "plan",
+                "benefit_type": "bonus",
+                "products": [
+                    {
+                        "product_bid": "bill-product-plan-monthly",
+                        "bonus_credit_amount": 88.5,
+                    }
+                ],
+                "start_at": "2026-04-10 00:00:00",
+                "end_at": "2026-04-20 23:59:00",
+            },
+        )
+        payload = response.get_json(force=True)
+
+        assert payload["code"] == 0
+        assert payload["data"]["campaign"]["bonus_credit_amount"] == 88.5
 
     def test_admin_billing_campaign_routes_support_options_crud_and_status(
         self,

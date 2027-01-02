@@ -434,7 +434,6 @@ BILLING_TRIAL_PRODUCT_METADATA_STARTS_ON_FIRST_GRANT = "starts_on_first_grant"
 BILLING_LEGACY_NEW_CREATOR_TRIAL_PROGRAM_CODE = "new_creator_v1"
 
 BILL_CONFIG_KEY_ENABLED = "BILL_ENABLED"
-BILL_CONFIG_KEY_CREDIT_PRECISION = "BILL_CREDIT_PRECISION"
 BILL_CONFIG_KEY_LOW_BALANCE_THRESHOLD = "BILL_LOW_BALANCE_THRESHOLD"
 BILL_CONFIG_KEY_RENEWAL_TASK_CONFIG = "BILL_RENEWAL_TASK_CONFIG"
 BILL_CONFIG_KEY_RATE_VERSION = "BILL_RATE_VERSION"
@@ -606,15 +605,6 @@ def _build_credit_usage_rate_seeds() -> tuple[CreditUsageRateSeed, ...]:
 CREDIT_USAGE_RATE_SEEDS = _build_credit_usage_rate_seeds()
 
 BILL_SYS_CONFIG_SEEDS = (
-    {
-        "config_bid": "bill-config-credit-precision",
-        "key": BILL_CONFIG_KEY_CREDIT_PRECISION,
-        "value": "2",
-        "is_encrypted": 0,
-        "remark": "Fractional digits used for billing credit display and settlement rounding",
-        "deleted": 0,
-        "updated_by": "system",
-    },
     {
         "config_bid": "bill-config-low-balance-threshold",
         "key": BILL_CONFIG_KEY_LOW_BALANCE_THRESHOLD,
