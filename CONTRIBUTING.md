@@ -44,6 +44,20 @@ Please use the appropriate issue template when creating a new issue:
 - Document Issue
 - Translation Issue
 
+## Keep pull requests simple
+
+Start with the behavior users need. If a design calls for a database migration,
+shared state across services, or a new recovery process, describe the simplest
+option and its tradeoff in the issue before writing code. That gives maintainers
+a chance to check the assumptions behind the design.
+
+In [PR #3534](https://github.com/ai-shifu/ai-shifu/pull/3534), the goal was to
+keep uploads from changing images already used in other courses. Did an upload
+need to replace an image at the same URL? The editor and MCP tools already used
+the URL returned by each upload. Creating a fresh URL each time kept old links
+working and eliminated the need for three database columns, overwrite locks,
+backups, and rollback logic. The tradeoff was storage for the old images.
+
 ## Response Time
 
 - We aim to respond to all issues within 48 hours
