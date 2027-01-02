@@ -242,6 +242,7 @@ class LearnShifuInfoDTO(BaseModel):
         }
 
 
+@register_schema_to_swagger
 class LearnBannerInfoDTO(BaseModel):
     """Represent the learn banner info API payload."""
 

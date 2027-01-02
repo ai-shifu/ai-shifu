@@ -3,6 +3,7 @@
 import ast
 import inspect
 import typing
+from datetime import datetime
 from enum import Enum
 
 from flasgger.base import BR_SANITIZER
@@ -85,6 +86,36 @@ def parse_comments(cls: object) -> dict[str, str]:
     return comments
 
 
+def _nullable_schema(field_schema: dict[str, object]) -> dict[str, object]:
+    """Allow null in an OpenAPI 3.0 schema without dropping other constraints."""
+    if "$ref" in field_schema:
+        referenced = {
+            key: value
+            for key, value in field_schema.items()
+            if key not in {"nullable", "description"}
+        }
+        nullable_schema: dict[str, object] = {
+            "anyOf": [referenced, {"enum": [None]}],
+        }
+        description = field_schema.get("description")
+        if description:
+            nullable_schema["description"] = description
+        return nullable_schema
+    if "anyOf" in field_schema:
+        branches = list(field_schema["anyOf"])
+        branches.append({"enum": [None]})
+        nullable_schema = dict(field_schema)
+        nullable_schema["anyOf"] = branches
+        nullable_schema.pop("nullable", None)
+        return nullable_schema
+    nullable_schema = dict(field_schema)
+    nullable_schema["nullable"] = True
+    enum_values = nullable_schema.get("enum")
+    if isinstance(enum_values, list) and None not in enum_values:
+        nullable_schema["enum"] = [*enum_values, None]
+    return nullable_schema
+
+
 def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
     """Build the Swagger schema for an annotated DTO field."""
     field_schema = {}
@@ -111,16 +142,29 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
             field_schema["type"] = "integer"
         elif typ is float:
             field_schema["type"] = "number"
+        elif typ is bool:
+            field_schema["type"] = "boolean"
+    elif typ is datetime:
+        # API responses serialize datetimes as UTC ISO-8601 strings.
+        field_schema["type"] = "string"
+        field_schema["format"] = "date-time"
     elif origin in (typing.Union, getattr(__import__("types"), "UnionType", ())):
         union_types = typ.__args__ if hasattr(typ, "__args__") else args
 
         non_none_types = [t for t in union_types if t is not type(None)]
+        nullable = len(non_none_types) != len(union_types)
 
         if len(non_none_types) == 1:
-            return get_field_schema(non_none_types[0], description)
-        field_schema["oneOf"] = []
+            field_schema = get_field_schema(non_none_types[0], description)
+            if nullable:
+                return _nullable_schema(field_schema)
+            return field_schema
+        # Union members can overlap: an integer is also a valid number.
+        field_schema["anyOf"] = []
         for union_type in non_none_types:
-            field_schema["oneOf"].append(get_field_schema(union_type))
+            field_schema["anyOf"].append(get_field_schema(union_type))
+        if nullable:
+            field_schema = _nullable_schema(field_schema)
     elif origin is list:
         item_type = args[0]
         field_schema["type"] = "array"
@@ -129,6 +173,22 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
         _key_type, value_type = args
         field_schema["type"] = "object"
         field_schema["additionalProperties"] = get_field_schema(value_type)
+    elif origin is typing.Literal:
+        values = list(args)
+        py_type = type(values[0]) if values else str
+        json_type = {
+            str: "string",
+            int: "integer",
+            float: "number",
+            bool: "boolean",
+        }.get(py_type, "string")
+        field_schema["type"] = json_type
+        field_schema["enum"] = values
+    elif typ is typing.Any or typ is object:
+        # An empty schema accepts any value. Any has __annotations__, so it must
+        # not reach the DTO reference branch below. Python's object also means
+        # any value, unlike the OpenAPI "object" type.
+        pass
     elif hasattr(typ, "__annotations__"):
         field_schema["$ref"] = f"#/components/schemas/{typ.__name__}"
     else:
@@ -157,8 +217,16 @@ def register_schema_to_swagger(cls: object) -> object:
     required = []
     comments = parse_comments(cls)
     model_fields = cls.model_fields if issubclass(cls, BaseModel) else {}
-    for name, typ in cls.__annotations__.items():
-        field_schema = get_field_schema(typ, description=comments.get(name, ""))
+    annotations = cls.__annotations__
+    try:
+        resolved_annotations = typing.get_type_hints(cls, localns={cls.__name__: cls})
+    except (NameError, TypeError, AttributeError):
+        resolved_annotations = {}
+    for name, typ in annotations.items():
+        field_schema = get_field_schema(
+            resolved_annotations.get(name, typ),
+            description=comments.get(name, ""),
+        )
         properties[name] = field_schema
         field = model_fields.get(name)
         if field is None or field.is_required():
