@@ -19,7 +19,8 @@ def test_literal_string_schema_uses_enum_values() -> None:
 def test_optional_literal_schema_unwraps_to_enum() -> None:
     schema = get_field_schema(Literal["day", "month", "year"] | None)
     assert schema["type"] == "string"
-    assert schema["enum"] == ["day", "month", "year"]
+    assert schema["enum"] == ["day", "month", "year", None]
+    assert schema["nullable"] is True
 
 
 def test_list_of_literal_schema_uses_item_enum() -> None:

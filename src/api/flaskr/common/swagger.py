@@ -86,6 +86,36 @@ def parse_comments(cls: object) -> dict[str, str]:
     return comments
 
 
+def _nullable_schema(field_schema: dict[str, object]) -> dict[str, object]:
+    """Allow null in an OpenAPI 3.0 schema without dropping other constraints."""
+    if "$ref" in field_schema:
+        referenced = {
+            key: value
+            for key, value in field_schema.items()
+            if key not in {"nullable", "description"}
+        }
+        nullable_schema: dict[str, object] = {
+            "anyOf": [referenced, {"enum": [None]}],
+        }
+        description = field_schema.get("description")
+        if description:
+            nullable_schema["description"] = description
+        return nullable_schema
+    if "anyOf" in field_schema:
+        branches = list(field_schema["anyOf"])
+        branches.append({"enum": [None]})
+        nullable_schema = dict(field_schema)
+        nullable_schema["anyOf"] = branches
+        nullable_schema.pop("nullable", None)
+        return nullable_schema
+    nullable_schema = dict(field_schema)
+    nullable_schema["nullable"] = True
+    enum_values = nullable_schema.get("enum")
+    if isinstance(enum_values, list) and None not in enum_values:
+        nullable_schema["enum"] = [*enum_values, None]
+    return nullable_schema
+
+
 def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
     """Build the Swagger schema for an annotated DTO field."""
     field_schema = {}
@@ -127,14 +157,14 @@ def get_field_schema(typ: object, description: str = "") -> dict[str, object]:
         if len(non_none_types) == 1:
             field_schema = get_field_schema(non_none_types[0], description)
             if nullable:
-                field_schema["nullable"] = True
+                return _nullable_schema(field_schema)
             return field_schema
         # Union members can overlap: an integer is also a valid number.
         field_schema["anyOf"] = []
         for union_type in non_none_types:
             field_schema["anyOf"].append(get_field_schema(union_type))
         if nullable:
-            field_schema["nullable"] = True
+            field_schema = _nullable_schema(field_schema)
     elif origin is list:
         item_type = args[0]
         field_schema["type"] = "array"

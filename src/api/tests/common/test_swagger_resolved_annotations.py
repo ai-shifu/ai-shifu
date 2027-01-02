@@ -73,7 +73,7 @@ def test_outline_banner_info_references_a_registered_schema() -> None:
     outline = schemas[LearnOutlineItemsWithBannerInfoDTO.__name__]
     banner_info = outline["properties"]["banner_info"]
 
-    assert banner_info["$ref"] == "#/components/schemas/LearnBannerInfoDTO"
+    assert "#/components/schemas/LearnBannerInfoDTO" in set(_iter_refs(banner_info))
     assert LearnBannerInfoDTO.__name__ in schemas
     banner = schemas[LearnBannerInfoDTO.__name__]
     assert banner["type"] == "object"
