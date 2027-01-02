@@ -1,3 +1,10 @@
+jest.unmock('i18next');
+
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import i18next from 'i18next';
+import ICU from 'i18next-icu';
+import locales from '../../../../../i18n/locales.json';
 import { isPositiveCreditAmount } from './credit-amount';
 
 test.each([
@@ -17,3 +24,28 @@ test.each([
 ])('validates %s at precision %i', (text, precision, expected) => {
   expect(isPositiveCreditAmount(text, precision)).toBe(expected);
 });
+
+test.each(Object.keys(locales.locales))(
+  'renders the actual credit limit in %s',
+  async lng => {
+    const dir = path.resolve(__dirname, '../../../../../i18n', lng, 'modules');
+    const catalog = (name: string) =>
+      JSON.parse(readFileSync(path.join(dir, name + '.json'), 'utf8'));
+    const translation = {
+      grant: catalog('operations-user').grantDialog.validation.amountRequired,
+      bonus: catalog('operations-promotion').validation
+        .packageCampaignBonusInvalid,
+    };
+    const i18n = i18next.createInstance().use(new ICU());
+    await i18n.init({
+      lng,
+      fallbackLng: false,
+      resources: { [lng]: { translation } },
+    });
+    for (const key of ['grant', 'bonus']) {
+      const message = i18n.t(key, { precision: 7 });
+      expect(message).toContain('7');
+      expect(message).not.toMatch(/[{}]/);
+    }
+  },
+);

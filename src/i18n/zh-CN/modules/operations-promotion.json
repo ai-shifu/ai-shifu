@@ -292,7 +292,7 @@
     "endAtInvalid": "结束时间不能早于开始时间",
     "endAtRequired": "请选择结束时间",
     "packageCampaignBenefitTypeRequired": "请选择活动权益类型",
-    "packageCampaignBonusInvalid": "请输入大于 0 且小于 100 亿的积分数，最多保留 {{precision}} 位小数。",
+    "packageCampaignBonusInvalid": "请输入大于 0 且小于 100 亿的积分数，最多保留 {precision} 位小数。",
     "packageCampaignNameRequired": "请输入套餐活动名称",
     "packageCampaignPriceInvalid": "活动价需大于0且低于原价",
     "packageCampaignProductTypeRequired": "请选择商品类型",

@@ -134,6 +134,7 @@ describe('runtime host branding', () => {
         );
         expect(useEnvStore.getState().baseURL).toBe(expectedBase);
         expect(useEnvStore.getState().courseUploadMaxBytes).toBeNull();
+        expect(useEnvStore.getState().billingCreditPrecision).toBeNull();
       });
     },
   );
@@ -152,6 +153,7 @@ describe('runtime host branding', () => {
       const { initializeEnvData } = await import('./initialize-runtime-config');
       await initializeEnvData();
       expect(useEnvStore.getState().courseUploadMaxBytes).toBeNull();
+      expect(useEnvStore.getState().billingCreditPrecision).toBeNull();
       expect(useEnvStore.getState().runtimeConfigLoaded).toBe(true);
     });
   });

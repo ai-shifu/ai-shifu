@@ -14,7 +14,9 @@ settlement, and previously completed grants.
       on the original branch and passed all 27 after validation changes.
 - [x] 2027-01-02 09:10 UTC: Verified the grant and campaign dialogs, localized
       feedback and runtime precision. Confirmed saved grants replay unchanged.
-- [ ] 2027-01-02 09:10 UTC: Merge the validated changes and archive the plan.
+- [x] 2027-01-02 09:48 UTC: Verified ICU formatting for all eight locales,
+      grant submission during config outages and round trips of small bonuses.
+- [ ] 2027-01-02 09:48 UTC: Merge the validated changes and archive the plan.
 
 ## Surprises & Discoveries
 
@@ -28,9 +30,13 @@ Use the configured precision for the other paths. Reuse the existing invalid
 input states and localized feedback. A blocked submit is still a validation
 failure, excluded from grant attempts. No new operator action is introduced.
 
+If the browser lacks the configured precision, it checks the storage scale
+and leaves any narrower limit to the server. Format saved numeric bonuses
+as plain decimals when editing. Keep the operator's typed digits intact.
+
 ## Outcomes & Retrospective
 
-The billing, referral and operator suites passed locally. All 135 related
+The billing, referral and operator suites passed locally. All 148 related
 web tests passed. The new tests include a stored grant of 10.01 retried as
 10.005, a four-place grant and a rejected product update. No deployment,
 schema update or external payment is needed to exercise these checks.

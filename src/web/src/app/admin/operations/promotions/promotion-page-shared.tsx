@@ -1,4 +1,5 @@
 import React from 'react';
+import Decimal from 'decimal.js';
 import AdminTooltipText from '@/app/admin/components/AdminTooltipText';
 import {
   ADMIN_TABLE_HEADER_CELL_CENTER_CLASS,
@@ -513,7 +514,7 @@ export const createPackageCampaignFormFromDetail = (
           ? String(product.campaign_discount_percent)
           : '',
         bonus_credit_amount: product.campaign_bonus_credit_amount
-          ? String(product.campaign_bonus_credit_amount)
+          ? new Decimal(product.campaign_bonus_credit_amount).toFixed()
           : '',
       } satisfies PackageCampaignProductRuleFormState,
     ]),

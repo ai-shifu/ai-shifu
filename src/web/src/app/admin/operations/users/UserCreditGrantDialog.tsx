@@ -4,7 +4,10 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useEnvStore } from '@/store/env-store';
-import { isPositiveCreditAmount } from '../credit-amount';
+import {
+  isPositiveCreditAmount,
+  selectCreditInputPrecision,
+} from '../credit-amount';
 import { v4 as uuidv4 } from 'uuid';
 import api from '@/api';
 import { formatAdminCredits } from '@/app/admin/lib/number-format';
@@ -385,7 +388,7 @@ export default function UserCreditGrantDialog({
 }: UserCreditGrantDialogProps) {
   const { t, i18n } = useTranslation();
   const { t: tOperationsUsers } = useTranslation('module.operationsUser');
-  const precision = useEnvStore(state => state.billingCreditPrecision);
+  const precision = useEnvStore(selectCreditInputPrecision);
   const { toast } = useToast();
   const [grantMode, setGrantMode] = useState<GrantMode>('credits');
   const [creditFormState, setCreditFormState] = useState<CreditFormState>(

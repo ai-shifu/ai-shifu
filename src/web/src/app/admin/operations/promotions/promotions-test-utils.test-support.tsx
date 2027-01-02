@@ -4,7 +4,6 @@ import api from '@/api';
 export const mockToast = jest.fn();
 export const MOCK_DIALOG_CLOSE_LABEL = 'mock-dialog-close';
 const mockEnvState = {
-  billingCreditPrecision: 2,
   currencySymbol: '¥',
   paymentChannels: ['stripe'],
 };

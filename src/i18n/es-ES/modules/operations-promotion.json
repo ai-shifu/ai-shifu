@@ -292,7 +292,7 @@
     "endAtInvalid": "La fecha de fin no puede ser anterior a la de inicio",
     "endAtRequired": "Selecciona la fecha de fin",
     "packageCampaignBenefitTypeRequired": "Selecciona un tipo de ventaja para la campaña",
-    "packageCampaignBonusInvalid": "Introduce más de 0 y menos de 10.000.000.000 créditos. Máximo de decimales: {{precision}}.",
+    "packageCampaignBonusInvalid": "Introduce más de 0 y menos de 10.000.000.000 créditos. Máximo de decimales: {precision}.",
     "packageCampaignNameRequired": "Introduce el nombre de la campaña de planes",
     "packageCampaignPriceInvalid": "El precio de la campaña debe ser mayor que 0 e inferior al precio original",
     "packageCampaignProductTypeRequired": "Selecciona un tipo de producto",

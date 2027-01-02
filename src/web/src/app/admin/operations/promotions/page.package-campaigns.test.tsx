@@ -6,6 +6,8 @@ import {
   within,
 } from '@testing-library/react';
 import {
+  buildPackageCampaignProductsPayload,
+  createPackageCampaignFormFromDetail,
   resolvePackageCampaignProviderDiscountLabel,
   resolvePackageCampaignProductSummary,
   resolvePromotionStatusBadgeClassName,
@@ -22,9 +24,28 @@ import {
   mockUpdatePackageCampaignStatus,
   setMockPaymentChannels,
 } from './promotions-test-utils.test-support';
+import { useEnvStore } from '@/store/env-store';
 import AdminOperationPromotionsPage from './page';
 
 describe('AdminOperationPromotionsPage package campaigns', () => {
+  test.each([
+    [1e-7, '0.0000001'],
+    [1e-10, '0.0000000001'],
+    [1234.5, '1234.5'],
+  ])(
+    'preserves a saved bonus of %s during an unrelated campaign edit',
+    async (amount, expected) => {
+      const detail = await mockGetPackageCampaignDetail();
+      detail.campaign.benefit_type = 'bonus';
+      detail.products[0].campaign_bonus_credit_amount = amount;
+      const form = createPackageCampaignFormFromDetail(detail);
+      expect(form.product_rules['plan-1'].bonus_credit_amount).toBe(expected);
+      expect(
+        buildPackageCampaignProductsPayload(form, detail.products)[0]
+          .bonus_credit_amount,
+      ).toBe(expected);
+    },
+  );
   test('switches to package campaign tab and loads package campaigns', async () => {
     render(<AdminOperationPromotionsPage />);
 
@@ -332,6 +353,7 @@ describe('AdminOperationPromotionsPage package campaigns', () => {
     ).toBeInTheDocument();
   });
   test('creates a package campaign with the selected benefit and product payload', async () => {
+    useEnvStore.setState({ billingCreditPrecision: 2 });
     render(<AdminOperationPromotionsPage />);
 
     await waitFor(() => expect(mockGetCoupons).toHaveBeenCalledTimes(1));

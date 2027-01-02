@@ -7,6 +7,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import api from '@/api';
+import { useEnvStore } from '@/store/env-store';
 import UserCreditGrantDialog from './UserCreditGrantDialog';
 import { formatOperatorUtcDateTime } from './date-time';
 
@@ -308,6 +309,7 @@ describe('UserCreditGrantDialog', () => {
   test.each(['', '-1', '1.005', '10000000000'])(
     'rejects invalid credit amount %s before confirmation',
     async amount => {
+      useEnvStore.setState({ billingCreditPrecision: 2 });
       render(
         <UserCreditGrantDialog
           open
@@ -357,7 +359,9 @@ describe('UserCreditGrantDialog', () => {
     expect(screen.queryByText('10,000')).not.toBeInTheDocument();
   });
 
-  test('submits a confirmed grant and reports success', async () => {
+  test.each([2, 4, null])('confirms grant (precision %s)', async precision => {
+    const amount = precision === 2 ? '10' : '10.005';
+    useEnvStore.setState({ billingCreditPrecision: precision });
     const handleGranted = jest.fn();
     const handleOpenChange = jest.fn();
 
@@ -375,7 +379,7 @@ describe('UserCreditGrantDialog', () => {
         'module.operationsUser.grantDialog.placeholders.amount',
       ),
       {
-        target: { value: '10' },
+        target: { value: amount },
       },
     );
     fireEvent.change(
@@ -413,7 +417,7 @@ describe('UserCreditGrantDialog', () => {
       expect(mockGrantAdminOperationUserCredits).toHaveBeenCalledWith({
         user_bid: 'user-1',
         request_id: 'testrequestid',
-        amount: '10',
+        amount,
         grant_source: 'reward',
         validity_value: 15,
         validity_unit: 'day',

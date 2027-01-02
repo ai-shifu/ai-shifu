@@ -163,7 +163,7 @@ const loadRuntimeConfig = async (pathShifuBid: string, loadId: number) => {
       runtimeConfig.billingCreditPrecision >= 0 &&
       runtimeConfig.billingCreditPrecision <= 10
         ? runtimeConfig.billingCreditPrecision
-        : 2,
+        : null,
     courseUploadMaxBytes:
       Number.isSafeInteger(runtimeConfig?.courseUploadMaxBytes) &&
       runtimeConfig.courseUploadMaxBytes > 0

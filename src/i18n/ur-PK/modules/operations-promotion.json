@@ -292,7 +292,7 @@
     "endAtInvalid": "اختتامی وقت آغاز کے وقت سے پہلے کا نہیں ہو سکتا",
     "endAtRequired": "براہ کرم اختتامی وقت منتخب کریں۔",
     "packageCampaignBenefitTypeRequired": "براہ کرم سرگرمی کے فائدے کی قسم منتخب کریں۔",
-    "packageCampaignBonusInvalid": "کریڈٹس کی تعداد 0 سے زیادہ اور 10,000,000,000 سے کم درج کریں۔ اعشاریہ کے بعد زیادہ سے زیادہ {{precision}} ہندسے درج کریں۔",
+    "packageCampaignBonusInvalid": "کریڈٹس کی تعداد 0 سے زیادہ اور 10,000,000,000 سے کم درج کریں۔ اعشاریہ کے بعد زیادہ سے زیادہ {precision} ہندسے درج کریں۔",
     "packageCampaignNameRequired": "براہ کرم پلان سرگرمی کا نام درج کریں۔",
     "packageCampaignPriceInvalid": "سرگرمی کی قیمت 0 سے زیادہ اور اصل قیمت سے کم ہونی چاہیے۔",
     "packageCampaignProductTypeRequired": "براہ کرم پروڈکٹ کی قسم منتخب کریں۔",
