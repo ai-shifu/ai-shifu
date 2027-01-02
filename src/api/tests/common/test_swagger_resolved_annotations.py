@@ -1,6 +1,10 @@
 """Keep resolved DTO annotations valid in the generated OpenAPI document."""
 
-from flaskr.common.swagger import swagger_config
+from collections.abc import Iterator
+from typing import Any
+
+from flaskr.common.swagger import get_field_schema, swagger_config
+from flaskr.service.billing.dtos import BillingAlertDTO
 from flaskr.service.learn.learn_dtos import (
     ElementPayloadDTO,
     LearnBannerInfoDTO,
@@ -11,6 +15,19 @@ from flaskr.service.shifu.admin_dtos_users import (
     AdminOperationUserListDTO,
     AdminOperationUserSummaryDTO,
 )
+from flaskr.service.shifu.dtos import ShifuDetailDto
+
+
+def _iter_refs(node: object) -> Iterator[str]:
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            yield ref
+        for value in node.values():
+            yield from _iter_refs(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _iter_refs(value)
 
 
 def test_self_referential_outline_item_follow_up_mode_is_string_enum() -> None:
@@ -61,3 +78,25 @@ def test_outline_banner_info_references_a_registered_schema() -> None:
         "pop_up_confirm_text",
         "pop_up_cancel_text",
     }
+
+
+def test_free_form_values_use_an_unconstrained_schema() -> None:
+    schemas = swagger_config["components"]["schemas"]
+    asks = schemas[ElementPayloadDTO.__name__]["properties"]["asks"]
+    message_params = schemas[BillingAlertDTO.__name__]["properties"]["message_params"]
+    provider_config = schemas[ShifuDetailDto.__name__]["properties"][
+        "ask_provider_config"
+    ]
+
+    assert get_field_schema(Any) == {}
+    assert asks["items"] == {"type": "object", "additionalProperties": {}}
+    assert message_params["type"] == "object"
+    assert message_params["additionalProperties"] == {}
+    assert provider_config["additionalProperties"] == {}
+
+
+def test_every_component_reference_points_to_a_registered_schema() -> None:
+    schemas = swagger_config["components"]["schemas"]
+    registered = {f"#/components/schemas/{name}" for name in schemas}
+
+    assert set(_iter_refs(schemas)) - registered == set()
