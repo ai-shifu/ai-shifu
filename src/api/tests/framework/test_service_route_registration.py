@@ -39,6 +39,7 @@ def test_service_routes_are_registered_before_plugins_load(
     import app as app_module
     from flaskr import route
     from flaskr.framework.plugin import load_plugin
+    from flaskr.framework.plugin.plugin_manager import PluginManager
 
     calls: list[str] = []
     monkeypatch.setattr(
@@ -52,6 +53,7 @@ def test_service_routes_are_registered_before_plugins_load(
         route, "register_service_routes", lambda _app: calls.append("routes")
     )
 
-    app_module.load_services_and_plugins(Flask(__name__), plugin_manager=object())
+    app = Flask(__name__)
+    app_module.load_services_and_plugins(app, PluginManager(app))
 
     assert calls == ["load service", "routes", "load plugins"]
