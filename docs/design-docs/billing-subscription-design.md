@@ -1676,6 +1676,29 @@ list in `BillingOverviewCards`. Use shared billing date formatting and the
 admin table shell rather than duplicating formatting or pagination in pages.
 
 
+## Credit ledger unit
+
+Credit amounts are whole multiples of `0.01` credit. This covers wallet and
+bucket balances, ledger entries, grants, deductions, campaign bonus credits and
+settled usage charges. The unit is the code constant `CREDIT_LEDGER_UNIT` in
+`src/api/flaskr/service/billing/primitives.py`. It is not configurable: the
+former `BILL_CREDIT_PRECISION` setting is removed, startup rejects an
+environment value other than `2`, and migration `c7e2a9d4b1f6` refuses to
+upgrade a deployment whose `sys_configs` row held another value.
+
+Usage rates (`credits_per_unit`) are not amounts. A rate keeps up to ten
+decimals, for example `0.000066667` credits per token, and a charge is rounded
+half up to the ledger unit once, when it is created. The credit columns stay
+`DECIMAL(20,10)`; the decimals beyond the second carry rates and are zero for
+amounts.
+
+Every credit amount entered by a person goes through `parse_credit_amount`:
+the operator ledger adjustment (signed), operator deduction, operator credit
+grant, campaign bonus credits and the referral reward (whole credits only). An
+amount must be finite, non-zero, have at most two decimals and be smaller than
+`10^10` in magnitude, the largest value the columns hold. An amount that does
+not meet these rules is a parameter error; it is never rounded or clamped.
+
 ## Manual operator credit validity
 
 Ordinary reward and compensation credits take effect immediately. The operator

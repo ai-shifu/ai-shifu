@@ -23,6 +23,7 @@ Active and completed ExecPlans live here. The structure and required sections ar
 - [Main Docker build failures: evidence and repair strategy](./active/docker-build-failure-analysis.md)
 - [Docker build stability with native platform runners](./active/docker-build-stability.md)
 - [Repair independent Docker trust stores](./active/emudhra-build-trust.md)
+- [Fixed Credit Ledger Unit](./active/fixed-credit-ledger-unit.md)
 - [Configurable Gemini Live admission capacity](./active/gemini-live-configurable-capacity.md)
 - [Gemini Live Ask acceptance](./active/gemini-live-voice-ask.md)
 - [German (Germany) Product Localization](./active/german-de-de-localization.md)

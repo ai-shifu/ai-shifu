@@ -37,6 +37,11 @@ module-specific ownership and risk points.
 - Add focused tests whenever route wiring, creator permissions, webhook
   boundaries, or DTO payload shapes change.
 
+- Keep credit amounts in the fixed ledger unit. Round with
+  `quantize_credit_amount`, and validate every amount a person enters with
+  `parse_credit_amount` from `primitives.py`; see "Credit ledger unit" in the
+  billing design doc.
+
 ## Avoid
 
 - Do not write new creator billing business state into legacy `/order`
@@ -54,6 +59,10 @@ module-specific ownership and risk points.
 
 - Avoid expanding this module with runtime code paths that depend on schema not
   yet added in the current task.
+
+- Do not make the credit ledger unit configurable again or add a `precision`
+  argument to the rounding helpers, and do not parse an entered credit amount
+  with a local rule.
 
 ## Commands
 
